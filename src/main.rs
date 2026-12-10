@@ -3,7 +3,7 @@ mod commands;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use slint::{invoke_from_event_loop, Model, ModelRc, SharedString, VecModel, Weak};
+use slint::{invoke_from_event_loop, Model, ModelRc, VecModel, Weak};
 
 slint::include_modules!();
 
@@ -64,11 +64,15 @@ fn resolve_sizes(initial_index: i32, max_index: i32) -> Result<(u32, u32), Strin
 
 fn main() {
     let window = MainWindow::new().expect("Failed to create window");
-    let log_lines: ModelRc<SharedString> = ModelRc::new(VecModel::from(Vec::<SharedString>::new()));
-    window.set_log_lines(log_lines.clone());
+    let log_entries: ModelRc<LogEntry> = ModelRc::new(VecModel::from(Vec::<LogEntry>::new()));
+    window.set_log_entries(log_entries.clone());
     window.on_log_line({
         move |line| {
-            log_lines.push_row(line).expect("log model rejected row");
+            let entry = LogEntry {
+                is_error: line.starts_with("ERROR"),
+                text: line,
+            };
+            log_entries.push_row(entry).expect("log model rejected row");
         }
     });
 
@@ -86,14 +90,28 @@ fn main() {
     );
 
     let busy = Arc::new(AtomicBool::new(false));
+    spawn_task(
+        busy.clone(),
+        &weak,
+        "startup filesystem scan".to_string(),
+        commands::ntfs_status,
+    );
 
     window.on_repair_clicked({
         let (busy, weak) = (busy.clone(), weak.clone());
         move |task| {
             let id = task.to_string();
-            spawn_task(busy.clone(), &weak, id.clone(), move || {
-                commands::execute(&id)
-            });
+            match id.as_str() {
+                "ntfs-auto" => spawn_task(
+                    busy.clone(),
+                    &weak,
+                    id,
+                    commands::detect_and_repair_filesystem,
+                ),
+                _ => spawn_task(busy.clone(), &weak, id.clone(), move || {
+                    commands::execute(&id)
+                }),
+            }
         }
     });
 

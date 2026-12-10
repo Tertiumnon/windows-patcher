@@ -1,14 +1,84 @@
-import { Button, ComboBox, HorizontalBox, ListView, VerticalBox } from "std-widgets.slint";
+import { Button, ComboBox, HorizontalBox, ListView, ScrollView, VerticalBox } from "std-widgets.slint";
 
 // keep in sync with SWAP_SIZES_GB in main.rs
 global SwapSizes {
     out property <[string]> model: ["1 GB", "2 GB", "4 GB", "8 GB", "16 GB", "32 GB", "64 GB", "128 GB"];
 }
 
+export struct LogEntry {
+    text: string,
+    is-error: bool,
+}
+
+global Theme {
+    out property <color> accent: #2563eb;
+    out property <color> accent-hover: #1d4ed8;
+    out property <color> danger: #dc2626;
+    out property <color> sidebar-bg: #0f172a;
+    out property <color> sidebar-selected: #1e293b;
+    out property <color> content-bg: #f1f5f9;
+    out property <color> card-bg: #ffffff;
+    out property <color> heading: #0f172a;
+    out property <color> muted: #64748b;
+}
+
+component NavItem inherits Rectangle {
+    callback activated;
+    in property <string> label;
+    in property <bool> selected;
+    height: 40px;
+    border-radius: 8px;
+    background: root.selected ? Theme.sidebar-selected : transparent;
+    touch := TouchArea {
+        clicked => { root.activated(); }
+    }
+    Rectangle {
+        width: 3px;
+        height: 18px;
+        border-radius: 2px;
+        background: Theme.accent;
+        x: 6px;
+        y: (root.height - self.height) / 2;
+        visible: root.selected;
+    }
+    Text {
+        text: root.label;
+        color: root.selected ? #ffffff : #94a3b8;
+        font-size: 14px;
+        x: 20px;
+        horizontal-alignment: left;
+        vertical-alignment: center;
+    }
+}
+
+component ActionButton inherits Rectangle {
+    callback clicked;
+    in property <string> label;
+    in property <color> base: Theme.accent;
+    in property <bool> active: true;
+    height: 38px;
+    border-radius: 8px;
+    background: !root.active
+        ? #cbd5e1
+        : (touch.has-hover ? root.base.darker(0.2) : root.base);
+    touch := TouchArea {
+        enabled: root.active;
+        clicked => { root.clicked(); }
+    }
+    Text {
+        text: root.label;
+        color: #ffffff;
+        font-size: 13px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
 export component MainWindow inherits Window {
     title: "Windows Patcher";
     preferred-width: 1080px;
-    preferred-height: 560px;
+    preferred-height: 640px;
+    background: Theme.content-bg;
 
     callback repair-clicked(string);
     callback hibernate-clicked(bool);
@@ -16,77 +86,295 @@ export component MainWindow inherits Window {
     callback elevate-clicked();
 
     in property <bool> is-admin;
-    in property <[string]> log-lines;
+    in property<[LogEntry]> log-entries;
 
     callback log-line(text: string);
 
-    VerticalBox {
-        HorizontalBox {
-            Text {
-                text: root.is-admin
-                    ? "Running as administrator"
-                    : "Not running as administrator - system repairs need elevation";
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-            }
-            if !root.is-admin : Button {
-                text: "Restart as administrator";
-                clicked => { root.elevate-clicked(); }
+    property <int> page: 0;
+
+    HorizontalBox {
+        spacing: 0;
+
+        // Sidebar
+        Rectangle {
+            width: 220px;
+            background: Theme.sidebar-bg;
+            VerticalBox {
+                padding: 18px;
+                spacing: 6px;
+                alignment: start;
+                HorizontalBox {
+                    spacing: 10px;
+                    Rectangle {
+                        width: 12px;
+                        height: 12px;
+                        border-radius: 6px;
+                        background: Theme.accent;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    Text {
+                        text: "Windows Patcher";
+                        color: #ffffff;
+                        font-size: 17px;
+                        font-weight: 800;
+                        vertical-alignment: center;
+                    }
+                }
+                Rectangle { height: 20px; }
+                NavItem { label: "Home"; selected: root.page == 0; activated => { root.page = 0; } }
+                NavItem { label: "System repair"; selected: root.page == 1; activated => { root.page = 1; } }
+                NavItem { label: "Diagnostics"; selected: root.page == 2; activated => { root.page = 2; } }
+                NavItem { label: "System tools"; selected: root.page == 3; activated => { root.page = 3; } }
+                NavItem { label: "Log"; selected: root.page == 4; activated => { root.page = 4; } }
+                Rectangle { vertical-stretch: 1; }
+                Text {
+                    text: root.is-admin ? "Administrator: yes" : "Administrator: no";
+                    color: root.is-admin ? #4ade80 : #f87171;
+                    font-size: 12px;
+                }
+                if !root.is-admin : Button {
+                    text: "Restart as administrator";
+                    clicked => { root.elevate-clicked(); }
+                }
             }
         }
-        HorizontalBox {
-            VerticalBox {
-                Text { text: "System repair"; font-size: 15px; font-weight: 700; }
-                Button { text: "Repair system files (sfc /scannow)"; clicked => { root.repair-clicked("sfc"); } }
-                Button { text: "Check image health (DISM /CheckHealth)"; clicked => { root.repair-clicked("dism-check"); } }
-                Button { text: "Scan image (DISM /ScanHealth)"; clicked => { root.repair-clicked("dism-scan"); } }
-                Button { text: "Repair image (DISM /RestoreHealth)"; clicked => { root.repair-clicked("dism-restore"); } }
-                Button { text: "Check disk C: (chkdsk /scan)"; clicked => { root.repair-clicked("chkdsk"); } }
-                Button { text: "Flush DNS cache"; clicked => { root.repair-clicked("flushdns"); } }
-            }
-            VerticalBox {
-                Text { text: "Hibernation"; font-size: 15px; font-weight: 700; }
-                Button { text: "Enable hibernation"; clicked => { root.hibernate-clicked(true); } }
-                Button { text: "Disable hibernation"; clicked => { root.hibernate-clicked(false); } }
 
-                Rectangle { height: 12px; } // separates hibernation from swap group
-                Text { text: "Swap file (pagefile)"; font-size: 15px; font-weight: 700; }
-                HorizontalBox {
-                    Text { text: "Initial size:"; vertical-alignment: center; }
-                    swap-initial := ComboBox {
-                        model: SwapSizes.model;
-                        current-index: 3;
+        // Content area
+        VerticalBox {
+            horizontal-stretch: 1;
+            padding: 24px;
+            spacing: 16px;
+            alignment: start;
+
+            Text {
+                text: root.page == 0 ? "Home"
+                    : root.page == 1 ? "System repair"
+                    : root.page == 2 ? "Diagnostics"
+                    : root.page == 3 ? "System tools"
+                    : "Log";
+                font-size: 24px;
+                font-weight: 800;
+                color: Theme.heading;
+            }
+
+            if root.page == 0 : ScrollView {
+                VerticalBox {
+                    spacing: 16px;
+                    alignment: start;
+                    Rectangle {
+                        background: Theme.card-bg;
+                        border-radius: 12px;
+                        border-width: 1px;
+                        border-color: #e2e8f0;
+                        drop-shadow-blur: 12px;
+                        drop-shadow-offset-y: 3px;
+                        drop-shadow-color: #00000022;
+                        VerticalBox {
+                            padding: 16px;
+                            spacing: 10px;
+                            alignment: start;
+                            Text { text: "Filesystem health"; font-size: 15px; font-weight: 700; color: Theme.heading; }
+                            Text {
+                                text: root.is-admin
+                                    ? "Scans the System log for NTFS corruption (Event 55) and schedules an offline chkdsk repair when damage is found."
+                                    : "Elevate first - scheduling the repair needs administrator rights.";
+                                wrap: word-wrap;
+                                color: Theme.muted;
+                                font-size: 13px;
+                            }
+                            ActionButton {
+                                label: "Detect & fix filesystem corruption";
+                                base: Theme.danger;
+                                active: root.is-admin;
+                                clicked => { root.repair-clicked("ntfs-auto"); }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        background: Theme.card-bg;
+                        border-radius: 12px;
+                        border-width: 1px;
+                        border-color: #e2e8f0;
+                        drop-shadow-blur: 12px;
+                        drop-shadow-offset-y: 3px;
+                        drop-shadow-color: #00000022;
+                        VerticalBox {
+                            padding: 16px;
+                            spacing: 10px;
+                            alignment: start;
+                            Text { text: "Quick actions"; font-size: 15px; font-weight: 700; color: Theme.heading; }
+                            HorizontalBox {
+                                spacing: 10px;
+                                ActionButton { label: "Repair system files (SFC)"; active: root.is-admin; clicked => { root.repair-clicked("sfc"); } }
+                                ActionButton { label: "Scan storage errors"; clicked => { root.repair-clicked("storage-events"); } }
+                                ActionButton { label: "SSD/HDD health (SMART)"; active: root.is-admin; clicked => { root.repair-clicked("smart"); } }
+                            }
+                        }
                     }
                 }
-                HorizontalBox {
-                    Text { text: "Maximum size:"; vertical-alignment: center; }
-                    swap-max := ComboBox {
-                        model: SwapSizes.model;
-                        current-index: 4;
+            }
+
+            if root.page == 1 : ScrollView {
+                VerticalBox {
+                    spacing: 16px;
+                    alignment: start;
+                    Rectangle {
+                        background: Theme.card-bg;
+                        border-radius: 12px;
+                        border-width: 1px;
+                        border-color: #e2e8f0;
+                        drop-shadow-blur: 12px;
+                        drop-shadow-offset-y: 3px;
+                        drop-shadow-color: #00000022;
+                        VerticalBox {
+                            padding: 16px;
+                            spacing: 10px;
+                            alignment: start;
+                            Text { text: "Windows component repair"; font-size: 15px; font-weight: 700; color: Theme.heading; }
+                            Text { text: "SFC and DISM repair Windows' own files. Run in this order when something is off."; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+                            ActionButton { label: "Repair system files (sfc /scannow)"; active: root.is-admin; clicked => { root.repair-clicked("sfc"); } }
+                            ActionButton { label: "Check image health (DISM /CheckHealth)"; active: root.is-admin; clicked => { root.repair-clicked("dism-check"); } }
+                            ActionButton { label: "Scan image (DISM /ScanHealth)"; active: root.is-admin; clicked => { root.repair-clicked("dism-scan"); } }
+                            ActionButton { label: "Repair image (DISM /RestoreHealth)"; base: #7c3aed; active: root.is-admin; clicked => { root.repair-clicked("dism-restore"); } }
+                        }
+                    }
+                    Rectangle {
+                        background: Theme.card-bg;
+                        border-radius: 12px;
+                        border-width: 1px;
+                        border-color: #e2e8f0;
+                        drop-shadow-blur: 12px;
+                        drop-shadow-offset-y: 3px;
+                        drop-shadow-color: #00000022;
+                        VerticalBox {
+                            padding: 16px;
+                            spacing: 10px;
+                            alignment: start;
+                            Text { text: "Disk & network"; font-size: 15px; font-weight: 700; color: Theme.heading; }
+                            ActionButton { label: "Check disk C: (chkdsk /scan)"; active: root.is-admin; clicked => { root.repair-clicked("chkdsk"); } }
+                            ActionButton { label: "Flush DNS cache"; base: #0891b2; clicked => { root.repair-clicked("flushdns"); } }
+                        }
                     }
                 }
-                Button {
-                    text: "Apply swap size (needs reboot)";
-                    clicked => { root.swap-clicked(swap-initial.current-index, swap-max.current-index); }
+            }
+
+            if root.page == 2 : ScrollView {
+                VerticalBox {
+                    spacing: 16px;
+                    alignment: start;
+                    Rectangle {
+                        background: Theme.card-bg;
+                        border-radius: 12px;
+                        border-width: 1px;
+                        border-color: #e2e8f0;
+                        drop-shadow-blur: 12px;
+                        drop-shadow-offset-y: 3px;
+                        drop-shadow-color: #00000022;
+                        VerticalBox {
+                            padding: 16px;
+                            spacing: 10px;
+                            alignment: start;
+                            Text { text: "Hardware & drivers"; font-size: 15px; font-weight: 700; color: Theme.heading; }
+                            Text { text: "Detect failing storage or broken drivers before touching software."; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+                            ActionButton { label: "SSD/HDD health (SMART)"; active: root.is-admin; clicked => { root.repair-clicked("smart"); } }
+                            ActionButton { label: "Volume dirty check (fsutil)"; active: root.is-admin; clicked => { root.repair-clicked("dirty"); } }
+                            ActionButton { label: "Problem devices"; clicked => { root.repair-clicked("devices"); } }
+                        }
+                    }
+                    Rectangle {
+                        background: Theme.card-bg;
+                        border-radius: 12px;
+                        border-width: 1px;
+                        border-color: #e2e8f0;
+                        drop-shadow-blur: 12px;
+                        drop-shadow-offset-y: 3px;
+                        drop-shadow-color: #00000022;
+                        VerticalBox {
+                            padding: 16px;
+                            spacing: 10px;
+                            alignment: start;
+                            Text { text: "Filesystem & logs"; font-size: 15px; font-weight: 700; color: Theme.heading; }
+                            ActionButton { label: "NTFS corruption status"; clicked => { root.repair-clicked("ntfs-status"); } }
+                            ActionButton { label: "Storage errors, 30 days"; base: #7c3aed; clicked => { root.repair-clicked("storage-events"); } }
+                            ActionButton { label: "Recent system errors"; clicked => { root.repair-clicked("events"); } }
+                            ActionButton { label: "Schedule disk check on reboot"; base: Theme.danger; active: root.is-admin; clicked => { root.repair-clicked("schedule-chkdsk"); } }
+                        }
+                    }
                 }
             }
-            VerticalBox {
-                Text { text: "Diagnostics"; font-size: 15px; font-weight: 700; }
-                Button { text: "SSD/HDD health (SMART)"; clicked => { root.repair-clicked("smart"); } }
-                Button { text: "Volume dirty check (fsutil)"; clicked => { root.repair-clicked("dirty"); } }
-                Button { text: "Problem devices (pnputil)"; clicked => { root.repair-clicked("devices"); } }
-                Button { text: "Recent system errors (event log)"; clicked => { root.repair-clicked("events"); } }
-                Button { text: "Storage errors, 30 days"; clicked => { root.repair-clicked("storage-events"); } }
-                Button { text: "Schedule disk check on reboot"; clicked => { root.repair-clicked("schedule-chkdsk"); } }
+
+            if root.page == 3 : ScrollView {
+                VerticalBox {
+                    spacing: 16px;
+                    alignment: start;
+                    Rectangle {
+                        background: Theme.card-bg;
+                        border-radius: 12px;
+                        border-width: 1px;
+                        border-color: #e2e8f0;
+                        drop-shadow-blur: 12px;
+                        drop-shadow-offset-y: 3px;
+                        drop-shadow-color: #00000022;
+                        VerticalBox {
+                            padding: 16px;
+                            spacing: 10px;
+                            alignment: start;
+                            Text { text: "Hibernation"; font-size: 15px; font-weight: 700; color: Theme.heading; }
+                            HorizontalBox {
+                                spacing: 10px;
+                                ActionButton { label: "Enable hibernation"; base: #059669; active: root.is-admin; clicked => { root.hibernate-clicked(true); } }
+                                ActionButton { label: "Disable hibernation"; base: #475569; active: root.is-admin; clicked => { root.hibernate-clicked(false); } }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        background: Theme.card-bg;
+                        border-radius: 12px;
+                        border-width: 1px;
+                        border-color: #e2e8f0;
+                        drop-shadow-blur: 12px;
+                        drop-shadow-offset-y: 3px;
+                        drop-shadow-color: #00000022;
+                        VerticalBox {
+                            padding: 16px;
+                            spacing: 10px;
+                            alignment: start;
+                            Text { text: "Swap file (pagefile)"; font-size: 15px; font-weight: 700; color: Theme.heading; }
+                            Text { text: "Sets the pagefile size on C: via the registry. Applies after a reboot."; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+                            HorizontalBox {
+                                Text { text: "Initial size:"; vertical-alignment: center; horizontal-stretch: 1; }
+                                swap-initial := ComboBox { model: SwapSizes.model; current-index: 3; }
+                            }
+                            HorizontalBox {
+                                Text { text: "Maximum size:"; vertical-alignment: center; horizontal-stretch: 1; }
+                                swap-max := ComboBox { model: SwapSizes.model; current-index: 4; }
+                            }
+                            ActionButton { label: "Apply swap size (needs reboot)"; active: root.is-admin; clicked => { root.swap-clicked(swap-initial.current-index, swap-max.current-index); } }
+                        }
+                    }
+                }
             }
-            VerticalBox {
-                horizontal-stretch: 1.6;
-                Text { text: "Log"; font-size: 15px; font-weight: 700; }
-                ListView {
-                    horizontal-stretch: 1;
-                    for line in root.log-lines : Text {
-                        text: line;
-                        wrap: word-wrap;
+
+            if root.page == 4 : Rectangle {
+                background: Theme.card-bg;
+                border-radius: 12px;
+                border-width: 1px;
+                border-color: #e2e8f0;
+                drop-shadow-blur: 12px;
+                drop-shadow-offset-y: 3px;
+                drop-shadow-color: #00000022;
+                vertical-stretch: 1;
+                VerticalBox {
+                    padding: 16px;
+                    spacing: 10px;
+                    ListView {
+                        vertical-stretch: 1;
+                        for entry in root.log-entries : Text {
+                            text: entry.text;
+                            wrap: word-wrap;
+                            font-size: 13px;
+                            color: entry.is-error ? Theme.danger : #334155;
+                        }
                     }
                 }
             }
