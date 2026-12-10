@@ -24,7 +24,9 @@ Use these when repairs above report corruption they cannot fix:
 - **SSD/HDD health (SMART)** - physical drive health via `Get-PhysicalDisk`; warns to back up data if any drive is Unhealthy
 - **Volume dirty check (fsutil)** - whether C: is flagged dirty for chkdsk
 - **Problem devices** - present devices whose driver status is not OK
-- **Recent system errors (event log)** - critical/error System-log entries from the last 3 days. Watch for Ntfs (55), disk (7/51/153), volmgr/storahci (98/129) events - they point at the failing component.
+- **Recent system errors (event log)** - critical/error System-log entries from the last 3 days
+- **Storage errors, 30 days** - only disk/Ntfs/volmgr/storahci provider events; these directly indicate filesystem or controller trouble. Ntfs 55 = corrupted filesystem structure at runtime
+- **Schedule disk check on reboot** - asks Windows to run `chkdsk /f` on C: at the next restart (undo with `chkntfs /x C:`). Use it when storage errors or a dirty volume are found; the check can take a long time.
 
 ### Hibernation and swap
 

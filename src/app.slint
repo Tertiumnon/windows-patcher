@@ -76,6 +76,8 @@ export component MainWindow inherits Window {
                 Button { text: "Volume dirty check (fsutil)"; clicked => { root.repair-clicked("dirty"); } }
                 Button { text: "Problem devices (pnputil)"; clicked => { root.repair-clicked("devices"); } }
                 Button { text: "Recent system errors (event log)"; clicked => { root.repair-clicked("events"); } }
+                Button { text: "Storage errors, 30 days"; clicked => { root.repair-clicked("storage-events"); } }
+                Button { text: "Schedule disk check on reboot"; clicked => { root.repair-clicked("schedule-chkdsk"); } }
             }
             VerticalBox {
                 horizontal-stretch: 1.6;

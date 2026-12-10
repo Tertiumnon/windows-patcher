@@ -10,6 +10,7 @@ const SMART_SCRIPT: &str =
     "Get-PhysicalDisk | Format-Table FriendlyName, HealthStatus, OperationalStatus -AutoSize";
 const PROBLEM_DEVICES_SCRIPT: &str = "$d = Get-PnpDevice -PresentOnly | Where-Object { $_.Status -ne 'OK' }; if ($d) { $d | Format-Table FriendlyName, InstanceId, Status -AutoSize } else { 'All present devices report status OK.' }";
 const EVENT_LOG_SCRIPT: &str = "$e = Get-WinEvent -FilterHashtable @{LogName='System'; Level=1,2; StartTime=(Get-Date).AddDays(-3)} -MaxEvents 30 -ErrorAction SilentlyContinue; if ($e) { $e | Format-Table TimeCreated, ProviderName, Id, Message -Wrap -AutoSize } else { 'No critical or error events in the System log over the last 3 days.' }";
+const STORAGE_EVENTS_SCRIPT: &str = "$e = Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName=@('disk','Ntfs','volmgr','storahci'); StartTime=(Get-Date).AddDays(-30)} -MaxEvents 50 -ErrorAction SilentlyContinue; if ($e) { $e | Format-Table TimeCreated, ProviderName, Id, Message -Wrap -AutoSize; ''; 'Storage-related errors found - see providers disk/Ntfs/volmgr/storahci above for the failing component.' } else { 'No storage errors (disk/Ntfs/volmgr/storahci IDs) in the last 30 days.' }";
 
 fn repair_command(task: &str) -> Option<(&'static str, &'static [&'static str])> {
     match task {
@@ -26,6 +27,11 @@ fn repair_command(task: &str) -> Option<(&'static str, &'static [&'static str])>
             &["-NoProfile", "-Command", PROBLEM_DEVICES_SCRIPT],
         )),
         "events" => Some(("powershell", &["-NoProfile", "-Command", EVENT_LOG_SCRIPT])),
+        "storage-events" => Some((
+            "powershell",
+            &["-NoProfile", "-Command", STORAGE_EVENTS_SCRIPT],
+        )),
+        "schedule-chkdsk" => Some(("chkntfs", &["/c", "C:"])),
         _ => None,
     }
 }
@@ -104,6 +110,9 @@ pub fn execute(task: &str) -> Result<String, String> {
     match &result {
         Ok(text) if task == "smart" && text.contains("Unhealthy") => Ok(format!(
             "{text}\n\nA drive reports Unhealthy SMART status - back up your data before doing anything else."
+        )),
+        Ok(text) if task == "schedule-chkdsk" => Ok(format!(
+            "{text}\n\nchkdsk /f is scheduled for C: at the next restart - it can take a long time, do not power off during it. Undo with 'chkntfs /x C:'."
         )),
         Err(error) if error.contains("Access is denied") => {
             Err(format!("{error} - run as administrator"))
