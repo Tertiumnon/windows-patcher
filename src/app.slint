@@ -1,0 +1,85 @@
+import { Button, HorizontalBox, ListView, SpinBox, VerticalBox } from "std-widgets.slint";
+
+export component MainWindow inherits Window {
+    title: "Windows Patcher";
+    preferred-width: 900px;
+    preferred-height: 560px;
+
+    callback repair-clicked(string);
+    callback hibernate-clicked(bool);
+    callback swap-clicked(int, int);
+    callback elevate-clicked();
+
+    in property <bool> is-admin;
+    in property <[string]> log-lines;
+
+    callback log-line(text: string);
+
+    VerticalBox {
+        HorizontalBox {
+            Text {
+                text: root.is-admin
+                    ? "Running as administrator"
+                    : "Not running as administrator - system repairs need elevation";
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            if !root.is-admin : Button {
+                text: "Restart as administrator";
+                clicked => { root.elevate-clicked(); }
+            }
+        }
+        HorizontalBox {
+            VerticalBox {
+                Text { text: "System repair"; font-size: 15px; font-weight: 700; }
+                Button { text: "Repair system files (sfc /scannow)"; clicked => { root.repair-clicked("sfc"); } }
+                Button { text: "Check image health (DISM /CheckHealth)"; clicked => { root.repair-clicked("dism-check"); } }
+                Button { text: "Scan image (DISM /ScanHealth)"; clicked => { root.repair-clicked("dism-scan"); } }
+                Button { text: "Repair image (DISM /RestoreHealth)"; clicked => { root.repair-clicked("dism-restore"); } }
+                Button { text: "Check disk C: (chkdsk /scan)"; clicked => { root.repair-clicked("chkdsk"); } }
+                Button { text: "Flush DNS cache"; clicked => { root.repair-clicked("flushdns"); } }
+            }
+            VerticalBox {
+                Text { text: "Hibernation"; font-size: 15px; font-weight: 700; }
+                Button { text: "Enable hibernation"; clicked => { root.hibernate-clicked(true); } }
+                Button { text: "Disable hibernation"; clicked => { root.hibernate-clicked(false); } }
+
+                Rectangle { height: 12px; } // separates hibernation from swap group
+                Text { text: "Swap file (pagefile)"; font-size: 15px; font-weight: 700; }
+                HorizontalBox {
+                    Text { text: "Initial size (MB):"; vertical-alignment: center; }
+                    swap-initial := SpinBox {
+                        value: 4096;
+                        minimum: 256;
+                        maximum: 1048576;
+                        step-size: 256;
+                    }
+                }
+                HorizontalBox {
+                    Text { text: "Maximum size (MB):"; vertical-alignment: center; }
+                    swap-max := SpinBox {
+                        value: 8192;
+                        minimum: 256;
+                        maximum: 1048576;
+                        step-size: 256;
+                    }
+                }
+                Button {
+                    text: "Apply swap size (needs reboot)";
+                    clicked => { root.swap-clicked(swap-initial.value, swap-max.value); }
+                }
+            }
+            VerticalBox {
+                horizontal-stretch: 1.6;
+                Text { text: "Log"; font-size: 15px; font-weight: 700; }
+                ListView {
+                    horizontal-stretch: 1;
+                    for line in root.log-lines : Text {
+                        text: line;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+}
