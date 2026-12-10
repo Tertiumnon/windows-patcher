@@ -1,5 +1,21 @@
 import { Button, ComboBox, HorizontalBox, ListView, ScrollView, VerticalBox } from "std-widgets.slint";
 
+component ProgressBar inherits Rectangle {
+    in property <float> progress;
+    height: 10px;
+    border-radius: 5px;
+    background: #e2e8f0;
+    HorizontalBox {
+        width: parent.width * root.progress;
+        spacing: 0;
+        Rectangle {
+            horizontal-stretch: 1;
+            border-radius: 5px;
+            background: @linear-gradient(90deg, #3b82f6, #8b5cf6);
+        }
+    }
+}
+
 // keep in sync with SWAP_SIZES_GB in main.rs
 global SwapSizes {
     out property <[string]> model: ["1 GB", "2 GB", "4 GB", "8 GB", "16 GB", "32 GB", "64 GB", "128 GB"];
@@ -8,6 +24,17 @@ global SwapSizes {
 export struct LogEntry {
     text: string,
     is-error: bool,
+}
+
+enum Severity {
+    ok,
+    warn,
+    action,
+}
+
+export struct Finding {
+    text: string,
+    severity: Severity,
 }
 
 global Theme {
@@ -27,7 +54,7 @@ component Tile inherits Rectangle {
     in property <string> label;
     in property <color> icon-color: Theme.accent;
     in property <bool> active: true;
-    height: 64px;
+    height: 72px;
     border-radius: 10px;
     background: root.active
         ? (touch.has-hover ? #f1f5f9 : Theme.card-bg)
@@ -50,10 +77,12 @@ component Tile inherits Rectangle {
         }
         Text {
             text: root.label;
-            color: root.active ? Theme.heading : #94a3b8;
-            font-size: 12px;
+            color: root.active ? Theme.heading : #64748b;
+            font-size: 13px;
+            font-weight: 600;
             wrap: word-wrap;
             vertical-alignment: center;
+            horizontal-alignment: left;
             horizontal-stretch: 1;
         }
     }
@@ -73,9 +102,12 @@ export component MainWindow inherits Window {
 
     in property <bool> is-admin;
     in property <bool> is-scanning;
+    in property <float> scan-progress;
     in property<[LogEntry]> log-entries;
+    in property<[Finding]> findings;
 
     callback log-line(text: string);
+    callback report-finding(Finding);
 
     VerticalBox {
         spacing: 0;
@@ -169,6 +201,58 @@ export component MainWindow inherits Window {
                                 color: Theme.muted;
                                 font-size: 13px;
                                 horizontal-alignment: center;
+                            }
+                            if root.is-scanning : ProgressBar {
+                                width: 320px;
+                                progress: root.scan-progress;
+                            }
+                        }
+                    }
+
+                    // Results card
+                    Rectangle {
+                        background: Theme.card-bg;
+                        border-radius: 12px;
+                        border-width: 1px;
+                        border-color: #dbe3ee;
+                        drop-shadow-blur: 12px;
+                        drop-shadow-offset-y: 3px;
+                        drop-shadow-color: #00000022;
+                        VerticalBox {
+                            padding: 16px;
+                            spacing: 8px;
+                            alignment: start;
+                            Text { text: "Results"; font-size: 15px; font-weight: 700; color: Theme.heading; }
+                            if root.findings.length == 0 : Text {
+                                text: root.is-scanning ? "Scanning..." : "Press Scan & Fix to check your system.";
+                                color: Theme.muted;
+                                font-size: 13px;
+                            }
+                            for finding in root.findings : HorizontalBox {
+                                spacing: 8px;
+                                Rectangle {
+                                    width: 10px;
+                                    height: 10px;
+                                    border-radius: 5px;
+                                    background: finding.severity == Severity.ok
+                                        ? #16a34a
+                                        : (finding.severity == Severity.warn
+                                            ? #d97706
+                                            : #dc2626);
+                                    y: (parent.height - self.height) / 2;
+                                }
+                                Text {
+                                    text: finding.text;
+                                    wrap: word-wrap;
+                                    font-size: 13px;
+                                    color: finding.severity == Severity.ok
+                                        ? #166534
+                                        : (finding.severity == Severity.warn
+                                            ? #92400e
+                                            : Theme.heading);
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                }
                             }
                         }
                     }

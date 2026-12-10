@@ -47,30 +47,232 @@ fn start_scan_and_fix(busy: Arc<AtomicBool>, window: Weak<MainWindow>) {
     }
     let thread_window = window.clone();
     std::thread::spawn(move || {
-        let elevated = commands::is_elevated();
-        for (step, needs_admin) in SCAN_STEPS {
-            append_log(&thread_window, format!("> {step}"));
-            if needs_admin && !elevated {
-                append_log(
-                    &thread_window,
-                    "ERROR: skipped - administrator rights required".to_string(),
-                );
-                continue;
-            }
-            match commands::execute(step) {
-                Ok(output) => append_log(&thread_window, output),
-                Err(error) => append_log(&thread_window, format!("ERROR: {error}")),
-            }
-        }
-        append_log(&thread_window, "Scan & Fix finished.".to_string());
+        run_scan(&thread_window);
         busy.store(false, Ordering::SeqCst);
+        let finish = thread_window.clone();
         invoke_from_event_loop(move || {
-            if let Some(window) = thread_window.upgrade() {
+            if let Some(window) = finish.upgrade() {
                 window.set_is_scanning(false);
+                window.set_scan_progress(0.0);
             }
         })
         .expect("Slint event loop failed");
     });
+}
+
+fn run_scan(window: &Weak<MainWindow>) {
+    let elevated = commands::is_elevated();
+    let mut skipped_admin = 0;
+    let mut issues = false;
+    let mut needs_reboot = false;
+    for (index, (step, needs_admin)) in SCAN_STEPS.iter().enumerate() {
+        append_log(window, format!("> {step}"));
+        let outcome = if *needs_admin && !elevated {
+            skipped_admin += 1;
+            Err("skipped - administrator rights required".to_string())
+        } else {
+            commands::execute(step)
+        };
+        match &outcome {
+            Ok(output) => append_log(window, output.clone()),
+            Err(error) => append_log(window, format!("ERROR: {error}")),
+        }
+        issues |= classify(window, step, &outcome, &mut needs_reboot);
+        let progress = (index + 1) as f32 / SCAN_STEPS.len() as f32;
+        let setter = window.clone();
+        invoke_from_event_loop(move || {
+            if let Some(window) = setter.upgrade() {
+                window.set_scan_progress(progress);
+            }
+        })
+        .expect("Slint event loop failed");
+    }
+    if skipped_admin > 0 {
+        report(
+            window,
+            &format!("{skipped_admin} checks skipped - restart as administrator for a full scan"),
+            Severity::Warn,
+        );
+        issues = true;
+    }
+    if needs_reboot {
+        report(
+            window,
+            "NEXT STEP: restart your PC now to apply the repair",
+            Severity::Action,
+        );
+    } else if !issues {
+        report(window, "All checks passed - nothing found", Severity::Ok);
+    }
+    append_log(window, "Scan & Fix finished.".to_string());
+}
+
+/// Logs findings for one step result; returns whether it is a problem and updates
+/// `needs_reboot` when a repair was scheduled.
+fn classify(
+    window: &Weak<MainWindow>,
+    step: &str,
+    outcome: &Result<String, String>,
+    needs_reboot: &mut bool,
+) -> bool {
+    let text = match outcome {
+        Ok(text) => text.as_str(),
+        Err(_) => return false,
+    };
+    match step {
+        "ntfs-status" => {
+            if text.contains("CORRUPTION_FOUND") {
+                report(
+                    window,
+                    "Found: NTFS filesystem corruption on C:",
+                    Severity::Action,
+                );
+                schedule_disk_check(window);
+                report(
+                    window,
+                    "Fixed: disk repair scheduled by chkdsk",
+                    Severity::Ok,
+                );
+                *needs_reboot = true;
+                true
+            } else {
+                report(
+                    window,
+                    "NTFS: no corruption events in 30 days",
+                    Severity::Ok,
+                );
+                false
+            }
+        }
+        "dirty" => {
+            if text.contains("has set dirty") {
+                report(window, "Found: C: volume flagged dirty", Severity::Action);
+                schedule_disk_check(window);
+                *needs_reboot = true;
+                true
+            } else {
+                report(window, "C: volume is not dirty", Severity::Ok);
+                false
+            }
+        }
+        "smart" => {
+            if text.contains("Unhealthy") {
+                report(
+                    window,
+                    "Found: drive SMART Unhealthy - back up your data immediately",
+                    Severity::Action,
+                );
+                true
+            } else {
+                report(window, "SMART: drives healthy", Severity::Ok);
+                false
+            }
+        }
+        "devices" => {
+            if text.contains("All present devices report status OK.") {
+                report(window, "Devices: all drivers report OK", Severity::Ok);
+                false
+            } else {
+                report(
+                    window,
+                    "Found: devices with problems (see console)",
+                    Severity::Warn,
+                );
+                true
+            }
+        }
+        "storage-events" => {
+            if text.contains("Storage-related errors found") {
+                report(
+                    window,
+                    "Found: storage errors in the last 30 days (see console)",
+                    Severity::Warn,
+                );
+                true
+            } else {
+                report(window, "Storage: no errors in 30 days", Severity::Ok);
+                false
+            }
+        }
+        "events" => {
+            if text.contains("No critical or error events") {
+                report(window, "System log: no recent errors", Severity::Ok);
+                false
+            } else {
+                report(
+                    window,
+                    "Found: recent system errors (see console)",
+                    Severity::Warn,
+                );
+                true
+            }
+        }
+        "sfc" => {
+            if text.contains("did not find any integrity violations") {
+                report(window, "SFC: no integrity violations", Severity::Ok);
+                false
+            } else if text.contains("successfully repaired")
+                || text.contains("repaired successfully")
+            {
+                report(
+                    window,
+                    "Fixed: SFC repaired corrupted system files",
+                    Severity::Ok,
+                );
+                false
+            } else {
+                report(
+                    window,
+                    "Found: SFC could not fix everything - run the 'Repair image (DISM)' tile",
+                    Severity::Action,
+                );
+                true
+            }
+        }
+        "dism-check" => {
+            if text.contains("No component store corruption detected") {
+                report(window, "DISM: component store healthy", Severity::Ok);
+                false
+            } else {
+                report(
+                    window,
+                    "Found: component store corruption - run the 'Repair image (DISM)' tile",
+                    Severity::Action,
+                );
+                true
+            }
+        }
+        _ => false,
+    }
+}
+
+fn schedule_disk_check(window: &Weak<MainWindow>) {
+    append_log(window, "> auto-fix: schedule-chkdsk".to_string());
+    match commands::execute("schedule-chkdsk") {
+        Ok(output) => append_log(window, output),
+        Err(error) => {
+            append_log(window, format!("ERROR: {error}"));
+            report(
+                window,
+                "Could not schedule the disk repair automatically",
+                Severity::Action,
+            );
+        }
+    }
+}
+
+fn report(window: &Weak<MainWindow>, text: &str, severity: Severity) {
+    let weak = window.clone();
+    let finding = Finding {
+        text: text.to_string().into(),
+        severity,
+    };
+    invoke_from_event_loop(move || {
+        if let Some(window) = weak.upgrade() {
+            window.invoke_report_finding(finding.clone());
+        }
+    })
+    .expect("Slint event loop failed");
 }
 
 fn append_log(weak: &Weak<MainWindow>, line: String) {
@@ -111,6 +313,17 @@ fn main() {
     let window = MainWindow::new().expect("Failed to create window");
     let log_entries: ModelRc<LogEntry> = ModelRc::new(VecModel::from(Vec::<LogEntry>::new()));
     window.set_log_entries(log_entries.clone());
+    let findings_model = std::rc::Rc::new(VecModel::from(Vec::<Finding>::new()));
+    let findings: ModelRc<Finding> = ModelRc::new(findings_model.clone());
+    window.set_findings(findings);
+    let clear_model = findings_model.clone();
+    window.on_report_finding({
+        move |finding| {
+            findings_model
+                .push_row(finding)
+                .expect("findings model rejected row");
+        }
+    });
     window.on_log_line({
         move |line| {
             let entry = LogEntry {
@@ -190,6 +403,8 @@ fn main() {
         move || {
             if let Some(window) = weak.upgrade() {
                 window.set_is_scanning(true);
+                window.set_scan_progress(0.0);
+                clear_model.clear();
             }
             start_scan_and_fix(busy.clone(), weak.clone());
         }

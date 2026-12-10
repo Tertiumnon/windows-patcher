@@ -6,7 +6,7 @@ A small Rust + Slint desktop utility in the style of Advanced SystemCare: one bi
 
 Run `cargo run --release` (or start the built `windows-patcher.exe`).
 
-- **Scan & Fix** (big circular button) runs all checks and repairs in order and logs everything to the console: NTFS corruption scan, storage events, problem devices, recent system errors, SMART health, dirty bit, SFC and DISM CheckHealth. Steps needing admin rights are skipped with a note when not elevated. DISM /RestoreHealth is intentionally not part of the automatic run (it can take 20+ minutes) - use its tile instead.
+- **Scan & Fix** (big circular button) runs all checks and repairs in order with a progress bar: NTFS corruption scan, storage events, problem devices, recent system errors, SMART health, dirty bit, SFC and DISM CheckHealth. The **Results** panel then lists what was found, what was fixed and what to do next (e.g. restart the PC). When NTFS corruption or a dirty bit is found, the scan automatically schedules `chkdsk /f` for the next boot. Steps needing admin rights are skipped with a note when not elevated. DISM /RestoreHealth is intentionally not part of the automatic run (it can take 20+ minutes) - use its tile instead.
 - **Tool tiles** trigger single actions: filesystem detect & fix, SFC, DISM repair, schedule chkdsk, SMART, problem devices, storage errors, recent errors.
 - The header shows your elevation status - click **Restart as administrator** so repairs are allowed; a UAC prompt will appear. Tiles that need admin rights are greyed out until elevated.
 
