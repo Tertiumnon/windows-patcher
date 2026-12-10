@@ -9,6 +9,18 @@ slint::include_modules!();
 
 const BUSY_MESSAGE: &str = "Another task is already running - wait for it to finish";
 
+// (task id, needs administrator)
+const SCAN_STEPS: [(&str, bool); 8] = [
+    ("ntfs-status", false),
+    ("storage-events", false),
+    ("devices", false),
+    ("events", false),
+    ("smart", true),
+    ("dirty", true),
+    ("sfc", true),
+    ("dism-check", true),
+];
+
 fn spawn_task<F>(busy: Arc<AtomicBool>, weak: &Weak<MainWindow>, id: String, work: F)
 where
     F: FnOnce() -> Result<String, String> + Send + 'static,
@@ -25,6 +37,39 @@ where
             Err(error) => append_log(&thread_log, format!("ERROR: {error}")),
         }
         busy.store(false, Ordering::SeqCst);
+    });
+}
+
+fn start_scan_and_fix(busy: Arc<AtomicBool>, window: Weak<MainWindow>) {
+    if busy.swap(true, Ordering::SeqCst) {
+        append_log(&window, BUSY_MESSAGE.to_string());
+        return;
+    }
+    let thread_window = window.clone();
+    std::thread::spawn(move || {
+        let elevated = commands::is_elevated();
+        for (step, needs_admin) in SCAN_STEPS {
+            append_log(&thread_window, format!("> {step}"));
+            if needs_admin && !elevated {
+                append_log(
+                    &thread_window,
+                    "ERROR: skipped - administrator rights required".to_string(),
+                );
+                continue;
+            }
+            match commands::execute(step) {
+                Ok(output) => append_log(&thread_window, output),
+                Err(error) => append_log(&thread_window, format!("ERROR: {error}")),
+            }
+        }
+        append_log(&thread_window, "Scan & Fix finished.".to_string());
+        busy.store(false, Ordering::SeqCst);
+        invoke_from_event_loop(move || {
+            if let Some(window) = thread_window.upgrade() {
+                window.set_is_scanning(false);
+            }
+        })
+        .expect("Slint event loop failed");
     });
 }
 
@@ -137,6 +182,16 @@ fn main() {
                     ))
                 })
             }
+        }
+    });
+
+    window.on_scan_fix_clicked({
+        let (busy, weak) = (busy.clone(), weak.clone());
+        move || {
+            if let Some(window) = weak.upgrade() {
+                window.set_is_scanning(true);
+            }
+            start_scan_and_fix(busy.clone(), weak.clone());
         }
     });
 
