@@ -8,7 +8,8 @@ const PAGING_FILES_KEY: &str =
     r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management";
 const SMART_SCRIPT: &str =
     "Get-PhysicalDisk | Format-Table FriendlyName, HealthStatus, OperationalStatus -AutoSize";
-const NTFS_SCAN_SCRIPT: &str = "$e = Get-WinEvent -FilterHashtable @{LogName='System'; Id=55; ProviderName='Ntfs'; StartTime=(Get-Date).AddDays(-30)} -MaxEvents 20 -ErrorAction SilentlyContinue; if ($e) { 'CORRUPTION_FOUND events=' + @($e).Count } else { 'CLEAN' }";
+const NTFS_SCAN_SCRIPT: &str = "$e = Get-WinEvent -FilterHashtable @{LogName='System'; Id=55; ProviderName='Ntfs'; StartTime=(Get-Date).AddDays(-30)} -MaxEvents 20 -ErrorAction SilentlyContinue; if ($e) { $recent = ((Get-Date) - $e[0].TimeCreated).TotalHours -lt 48; $kind = if ($recent) { 'CORRUPTION_RECENT' } else { 'CORRUPTION_HISTORICAL' }; $kind + ' events=' + @($e).Count + ' last=' + $e[0].TimeCreated.ToString('yyyy-MM-dd HH:mm') } else { 'CLEAN' }";
+const STORAGE_RECENT_SCRIPT: &str = "$e = Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName=@('disk','Ntfs','volmgr','storahci'); StartTime=(Get-Date).AddDays(-7)} -MaxEvents 5 -ErrorAction SilentlyContinue; if ($e) { 'STORAGE_RECENT count=' + @($e).Count + ' last=' + $e[0].TimeCreated.ToString('yyyy-MM-dd HH:mm') } else { 'STORAGE_RECENT count=0' }";
 const PROBLEM_DEVICES_SCRIPT: &str = "$d = Get-PnpDevice -PresentOnly | Where-Object { $_.Status -ne 'OK' }; if ($d) { $d | Format-Table FriendlyName, InstanceId, Status -AutoSize } else { 'All present devices report status OK.' }";
 const EVENT_LOG_SCRIPT: &str = "$e = Get-WinEvent -FilterHashtable @{LogName='System'; Level=1,2; StartTime=(Get-Date).AddDays(-3)} -MaxEvents 30 -ErrorAction SilentlyContinue; if ($e) { $e | Format-Table TimeCreated, ProviderName, Id, Message -Wrap -AutoSize } else { 'No critical or error events in the System log over the last 3 days.' }";
 const STORAGE_EVENTS_SCRIPT: &str = "$e = Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName=@('disk','Ntfs','volmgr','storahci'); StartTime=(Get-Date).AddDays(-30)} -MaxEvents 50 -ErrorAction SilentlyContinue; if ($e) { $e | Format-Table TimeCreated, ProviderName, Id, Message -Wrap -AutoSize; ''; 'Storage-related errors found - see providers disk/Ntfs/volmgr/storahci above for the failing component.' } else { 'No storage errors (disk/Ntfs/volmgr/storahci IDs) in the last 30 days.' }";
@@ -33,7 +34,12 @@ fn repair_command(task: &str) -> Option<(&'static str, &'static [&'static str])>
             &["-NoProfile", "-Command", STORAGE_EVENTS_SCRIPT],
         )),
         "schedule-chkdsk" => Some(("chkntfs", &["/c", "C:"])),
+        "dirty-set" => Some(("fsutil", &["dirty", "set", "C:"])),
         "ntfs-status" => Some(("powershell", &["-NoProfile", "-Command", NTFS_SCAN_SCRIPT])),
+        "storage-recent" => Some((
+            "powershell",
+            &["-NoProfile", "-Command", STORAGE_RECENT_SCRIPT],
+        )),
         _ => None,
     }
 }
@@ -130,7 +136,7 @@ pub fn detect_and_repair_filesystem() -> Result<String, String> {
         "powershell",
         &["-NoProfile", "-Command", NTFS_SCAN_SCRIPT],
     ))?;
-    let found_corruption = scan.contains("CORRUPTION_FOUND");
+    let found_corruption = scan.contains("CORRUPTION_");
     let dirty = match describe(run("fsutil", &["dirty", "query", "C:"])) {
         Ok(text) => text.contains("has set dirty"),
         Err(error) if error.contains("Access is denied") => false,
@@ -144,23 +150,29 @@ pub fn detect_and_repair_filesystem() -> Result<String, String> {
     let signals = format!(
         "scan: {} | dirty bit: {}",
         if found_corruption {
-            "corruption events found"
+            "damage found"
         } else {
             "clean"
         },
         if dirty { "set" } else { "not set" }
     );
+    // Marking C: dirty guarantees autochk runs a real repairing chkdsk at boot,
+    // which plain 'chkntfs /c' does not ensure on all systems.
+    describe(run("fsutil", &["dirty", "set", "C:"]))?;
     describe(run("chkntfs", &["/c", "C:"])).map(|text| {
         format!(
-            "{signals}\n{text}\n\nFound filesystem damage ({signals}). chkdsk /f is scheduled for C: at the next restart - do not power off during it. Undo with 'chkntfs /x C:'."
+            "{signals}\n{text}\n\nFound filesystem damage ({signals}). C: is marked dirty and disk check is scheduled for the next restart - chkdsk will repair it during boot, do not power off. The dirty flag clears itself after the repair."
         )
     })
 }
 
 pub fn ntfs_status() -> Result<String, String> {
     match describe(run("powershell", &["-NoProfile", "-Command", NTFS_SCAN_SCRIPT]))?.as_str() {
-        scan if scan.contains("CORRUPTION_FOUND") => Ok(format!(
-            "{scan}\nNTFS corruption detected in the last 30 days - use 'Detect & fix filesystem corruption' to schedule the repair."
+        scan if scan.contains("CORRUPTION_RECENT") => Ok(format!(
+            "{scan}\nRECENT NTFS corruption - damage is active, use 'Filesystem detect & fix (NTFS)' and restart to repair it."
+        )),
+        scan if scan.contains("CORRUPTION_HISTORICAL") => Ok(format!(
+            "{scan}\nHistorical corruption events only (none in the last 48 hours) - may already be gone; run 'Filesystem detect & fix (NTFS)' to be sure."
         )),
         _ => Ok("No NTFS corruption events (Event 55) in the last 30 days.".to_string()),
     }

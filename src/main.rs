@@ -12,7 +12,7 @@ const BUSY_MESSAGE: &str = "Another task is already running - wait for it to fin
 // (task id, needs administrator)
 const SCAN_STEPS: [(&str, bool); 8] = [
     ("ntfs-status", false),
-    ("storage-events", false),
+    ("storage-recent", false),
     ("devices", false),
     ("events", false),
     ("smart", true),
@@ -121,19 +121,26 @@ fn classify(
     };
     match step {
         "ntfs-status" => {
-            if text.contains("CORRUPTION_FOUND") {
+            if text.contains("CORRUPTION_RECENT") {
                 report(
                     window,
-                    "Found: NTFS filesystem corruption on C:",
+                    "Found: NTFS corruption on C: detected within 48 hours",
                     Severity::Action,
                 );
                 schedule_disk_check(window);
                 report(
                     window,
-                    "Fixed: disk repair scheduled by chkdsk",
+                    "Fixed: C: marked dirty, repairing chkdsk scheduled at boot",
                     Severity::Ok,
                 );
                 *needs_reboot = true;
+                true
+            } else if text.contains("CORRUPTION_HISTORICAL") {
+                report(
+                    window,
+                    "Historical NTFS corruption only (older than 48h) - may be gone; use the 'Filesystem detect & fix (NTFS)' tile to be sure",
+                    Severity::Warn,
+                );
                 true
             } else {
                 report(
@@ -181,17 +188,21 @@ fn classify(
                 true
             }
         }
-        "storage-events" => {
-            if text.contains("Storage-related errors found") {
+        "storage-recent" => {
+            if text.contains("count=0") {
                 report(
                     window,
-                    "Found: storage errors in the last 30 days (see console)",
+                    "Storage: no errors in the last 7 days",
+                    Severity::Ok,
+                );
+                false
+            } else {
+                report(
+                    window,
+                    "Found: storage errors in the last 7 days (see console)",
                     Severity::Warn,
                 );
                 true
-            } else {
-                report(window, "Storage: no errors in 30 days", Severity::Ok);
-                false
             }
         }
         "events" => {
@@ -247,7 +258,14 @@ fn classify(
 }
 
 fn schedule_disk_check(window: &Weak<MainWindow>) {
-    append_log(window, "> auto-fix: schedule-chkdsk".to_string());
+    append_log(
+        window,
+        "> auto-fix: dirty-set + schedule-chkdsk".to_string(),
+    );
+    // The dirty bit is what guarantees a repairing chkdsk at boot on all systems.
+    if let Err(error) = commands::execute("dirty-set") {
+        append_log(window, format!("ERROR: dirty-set: {error}"));
+    }
     match commands::execute("schedule-chkdsk") {
         Ok(output) => append_log(window, output),
         Err(error) => {
