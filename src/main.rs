@@ -39,7 +39,7 @@ fn append_log(weak: &Weak<MainWindow>, line: String) {
 }
 
 // keep in sync with SwapSizes.model in app.slint
-const SWAP_SIZES_GB: [u32; 6] = [1, 2, 4, 8, 16, 32];
+const SWAP_SIZES_GB: [u32; 8] = [1, 2, 4, 8, 16, 32, 64, 128];
 
 fn swap_size_mb(index: i32) -> Result<u32, String> {
     let Some(gigabytes) = usize::try_from(index)
