@@ -6,6 +6,10 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const HIGH_INTEGRITY_SID: &str = "S-1-16-12288";
 const PAGING_FILES_KEY: &str =
     r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management";
+const SMART_SCRIPT: &str =
+    "Get-PhysicalDisk | Format-Table FriendlyName, HealthStatus, OperationalStatus -AutoSize";
+const PROBLEM_DEVICES_SCRIPT: &str = "$d = Get-PnpDevice -PresentOnly | Where-Object { $_.Status -ne 'OK' }; if ($d) { $d | Format-Table FriendlyName, InstanceId, Status -AutoSize } else { 'All present devices report status OK.' }";
+const EVENT_LOG_SCRIPT: &str = "$e = Get-WinEvent -FilterHashtable @{LogName='System'; Level=1,2; StartTime=(Get-Date).AddDays(-3)} -MaxEvents 30 -ErrorAction SilentlyContinue; if ($e) { $e | Format-Table TimeCreated, ProviderName, Id, Message -Wrap -AutoSize } else { 'No critical or error events in the System log over the last 3 days.' }";
 
 fn repair_command(task: &str) -> Option<(&'static str, &'static [&'static str])> {
     match task {
@@ -15,6 +19,13 @@ fn repair_command(task: &str) -> Option<(&'static str, &'static [&'static str])>
         "dism-restore" => Some(("DISM", &["/Online", "/Cleanup-Image", "/RestoreHealth"])),
         "chkdsk" => Some(("chkdsk", &["C:", "/scan"])),
         "flushdns" => Some(("ipconfig", &["/flushdns"])),
+        "smart" => Some(("powershell", &["-NoProfile", "-Command", SMART_SCRIPT])),
+        "dirty" => Some(("fsutil", &["dirty", "query", "C:"])),
+        "devices" => Some((
+            "powershell",
+            &["-NoProfile", "-Command", PROBLEM_DEVICES_SCRIPT],
+        )),
+        "events" => Some(("powershell", &["-NoProfile", "-Command", EVENT_LOG_SCRIPT])),
         _ => None,
     }
 }
@@ -88,9 +99,16 @@ pub fn apply_swap_file(initial_mb: u32, max_mb: u32) -> io::Result<()> {
 }
 
 pub fn execute(task: &str) -> Result<String, String> {
-    match repair_command(task) {
-        Some((program, args)) => describe(run(program, args)),
-        None => Err(format!("Unknown task: {task}")),
+    let (program, args) = repair_command(task).ok_or_else(|| format!("Unknown task: {task}"))?;
+    let result = describe(run(program, args));
+    match &result {
+        Ok(text) if task == "smart" && text.contains("Unhealthy") => Ok(format!(
+            "{text}\n\nA drive reports Unhealthy SMART status - back up your data before doing anything else."
+        )),
+        Err(error) if error.contains("Access is denied") => {
+            Err(format!("{error} - run as administrator"))
+        }
+        _ => result,
     }
 }
 

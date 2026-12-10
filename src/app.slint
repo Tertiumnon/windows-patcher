@@ -7,7 +7,7 @@ global SwapSizes {
 
 export component MainWindow inherits Window {
     title: "Windows Patcher";
-    preferred-width: 900px;
+    preferred-width: 1080px;
     preferred-height: 560px;
 
     callback repair-clicked(string);
@@ -69,6 +69,13 @@ export component MainWindow inherits Window {
                     text: "Apply swap size (needs reboot)";
                     clicked => { root.swap-clicked(swap-initial.current-index, swap-max.current-index); }
                 }
+            }
+            VerticalBox {
+                Text { text: "Diagnostics"; font-size: 15px; font-weight: 700; }
+                Button { text: "SSD/HDD health (SMART)"; clicked => { root.repair-clicked("smart"); } }
+                Button { text: "Volume dirty check (fsutil)"; clicked => { root.repair-clicked("dirty"); } }
+                Button { text: "Problem devices (pnputil)"; clicked => { root.repair-clicked("devices"); } }
+                Button { text: "Recent system errors (event log)"; clicked => { root.repair-clicked("events"); } }
             }
             VerticalBox {
                 horizontal-stretch: 1.6;

@@ -17,6 +17,15 @@ Each button runs one command and streams its output to the log:
 - **Check disk C:** - `chkdsk C: /scan`
 - **Flush DNS cache** - `ipconfig /flushdns`
 
+### Diagnostics
+
+Use these when repairs above report corruption they cannot fix:
+
+- **SSD/HDD health (SMART)** - physical drive health via `Get-PhysicalDisk`; warns to back up data if any drive is Unhealthy
+- **Volume dirty check (fsutil)** - whether C: is flagged dirty for chkdsk
+- **Problem devices** - present devices whose driver status is not OK
+- **Recent system errors (event log)** - critical/error System-log entries from the last 3 days. Watch for Ntfs (55), disk (7/51/153), volmgr/storahci (98/129) events - they point at the failing component.
+
 ### Hibernation and swap
 
 - **Enable/disable hibernation** - `powercfg /h on` / `powercfg /h off`
