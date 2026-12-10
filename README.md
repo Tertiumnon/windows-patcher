@@ -20,6 +20,6 @@ Each button runs one command and streams its output to the log:
 ### Hibernation and swap
 
 - **Enable/disable hibernation** - `powercfg /h on` / `powercfg /h off`
-- **Swap file** - set initial and maximum pagefile size in MB, then press **Apply**. This writes to the registry (`HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management`) and takes effect after a reboot.
+- **Swap file** - pick initial and maximum pagefile size from dropdowns of common RAM-related sizes (1, 2, 4, 8, 16 or 32 GB) and press **Apply**. This writes to the registry (`HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management`) and takes effect after a reboot.
 
 Only one task runs at a time; the log pane records what was started, what the command printed and whether it succeeded.

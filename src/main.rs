@@ -8,7 +8,6 @@ use slint::{invoke_from_event_loop, Model, ModelRc, SharedString, VecModel, Weak
 slint::include_modules!();
 
 const BUSY_MESSAGE: &str = "Another task is already running - wait for it to finish";
-const MAX_SWAP_MB: u32 = 1_048_576;
 
 fn spawn_task<F>(busy: Arc<AtomicBool>, weak: &Weak<MainWindow>, id: String, work: F)
 where
@@ -39,17 +38,28 @@ fn append_log(weak: &Weak<MainWindow>, line: String) {
     .expect("Slint event loop failed");
 }
 
-fn validate_sizes(initial_mb: i32, max_mb: i32) -> Result<(u32, u32), String> {
-    if initial_mb <= 0 || max_mb <= 0 {
-        return Err("Swap sizes must be greater than 0 MB".to_string());
-    }
-    if initial_mb > max_mb as i32 {
+// keep in sync with SwapSizes.model in app.slint
+const SWAP_SIZES_GB: [u32; 6] = [1, 2, 4, 8, 16, 32];
+
+fn swap_size_mb(index: i32) -> Result<u32, String> {
+    let Some(gigabytes) = usize::try_from(index)
+        .ok()
+        .and_then(|i| SWAP_SIZES_GB.get(i).copied())
+    else {
+        return Err(format!(
+            "Invalid swap size selection '{index}' - pick a size from the list"
+        ));
+    };
+    Ok(gigabytes * 1024)
+}
+
+fn resolve_sizes(initial_index: i32, max_index: i32) -> Result<(u32, u32), String> {
+    let initial_mb = swap_size_mb(initial_index)?;
+    let max_mb = swap_size_mb(max_index)?;
+    if initial_mb > max_mb {
         return Err("Initial swap size must not exceed the maximum size".to_string());
     }
-    if (initial_mb as u32) > MAX_SWAP_MB || (max_mb as u32) > MAX_SWAP_MB {
-        return Err(format!("Swap sizes must not exceed {MAX_SWAP_MB} MB"));
-    }
-    Ok((initial_mb as u32, max_mb as u32))
+    Ok((initial_mb, max_mb))
 }
 
 fn main() {
@@ -98,7 +108,7 @@ fn main() {
 
     window.on_swap_clicked({
         let (busy, weak) = (busy.clone(), weak.clone());
-        move |initial, max| match validate_sizes(initial, max) {
+        move |initial, max| match resolve_sizes(initial, max) {
             Err(error) => append_log(&weak, format!("ERROR: {error}")),
             Ok((initial_mb, max_mb)) => {
                 spawn_task(busy.clone(), &weak, "swap file".to_string(), move || {

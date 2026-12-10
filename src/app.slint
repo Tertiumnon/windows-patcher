@@ -1,4 +1,9 @@
-import { Button, HorizontalBox, ListView, SpinBox, VerticalBox } from "std-widgets.slint";
+import { Button, ComboBox, HorizontalBox, ListView, VerticalBox } from "std-widgets.slint";
+
+// keep in sync with SWAP_SIZES_GB in main.rs
+global SwapSizes {
+    out property <[string]> model: ["1 GB", "2 GB", "4 GB", "8 GB", "16 GB", "32 GB"];
+}
 
 export component MainWindow inherits Window {
     title: "Windows Patcher";
@@ -47,26 +52,22 @@ export component MainWindow inherits Window {
                 Rectangle { height: 12px; } // separates hibernation from swap group
                 Text { text: "Swap file (pagefile)"; font-size: 15px; font-weight: 700; }
                 HorizontalBox {
-                    Text { text: "Initial size (MB):"; vertical-alignment: center; }
-                    swap-initial := SpinBox {
-                        value: 4096;
-                        minimum: 256;
-                        maximum: 1048576;
-                        step-size: 256;
+                    Text { text: "Initial size:"; vertical-alignment: center; }
+                    swap-initial := ComboBox {
+                        model: SwapSizes.model;
+                        current-index: 3;
                     }
                 }
                 HorizontalBox {
-                    Text { text: "Maximum size (MB):"; vertical-alignment: center; }
-                    swap-max := SpinBox {
-                        value: 8192;
-                        minimum: 256;
-                        maximum: 1048576;
-                        step-size: 256;
+                    Text { text: "Maximum size:"; vertical-alignment: center; }
+                    swap-max := ComboBox {
+                        model: SwapSizes.model;
+                        current-index: 4;
                     }
                 }
                 Button {
                     text: "Apply swap size (needs reboot)";
-                    clicked => { root.swap-clicked(swap-initial.value, swap-max.value); }
+                    clicked => { root.swap-clicked(swap-initial.current-index, swap-max.current-index); }
                 }
             }
             VerticalBox {
