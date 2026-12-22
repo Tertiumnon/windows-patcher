@@ -1,24 +1,84 @@
-import { Button, ComboBox, HorizontalBox, ListView, ScrollView, VerticalBox } from "std-widgets.slint";
+import { Button, ComboBox, HorizontalBox, ListView, ScrollView, TabWidget, VerticalBox } from "std-widgets.slint";
 
-component ProgressBar inherits Rectangle {
-    in property <float> progress;
-    height: 10px;
-    border-radius: 5px;
-    background: #e2e8f0;
-    HorizontalBox {
-        width: parent.width * root.progress;
-        spacing: 0;
-        Rectangle {
-            horizontal-stretch: 1;
-            border-radius: 5px;
-            background: @linear-gradient(90deg, #3b82f6, #8b5cf6);
-        }
-    }
+// Single source of truth for every colour, spacing, radius and font size in the UI.
+global Theme {
+    // Surfaces
+    out property <color> app-background: #eef2f7;
+    out property <color> surface: #ffffff;
+    out property <color> surface-hover: #f1f5f9;
+    out property <color> surface-muted: #e2e8f0;
+    out property <color> border: #dbe3ee;
+    out property <color> shadow: #00000022;
+
+    // Text
+    out property <color> text-strong: #0f172a;
+    out property <color> text-muted: #64748b;
+    out property <color> text-disabled: #94a3b8;
+    out property <color> text-on-accent: #ffffff;
+
+    // Semantic hues, also used as per-tool tile accents
+    out property <color> accent: #2563eb;
+    out property <color> brand-from: #3b82f6;
+    out property <color> brand-to: #8b5cf6;
+    out property <color> brand-from-hover: #2563eb;
+    out property <color> brand-to-hover: #6d28d9;
+    out property <color> success: #16a34a;
+    out property <color> success-text: #166534;
+    out property <color> warning: #d97706;
+    out property <color> warning-text: #92400e;
+    out property <color> danger: #dc2626;
+    out property <color> info: #0891b2;
+    out property <color> violet: #7c3aed;
+    out property <color> orange: #ea580c;
+    out property <color> emerald: #059669;
+    out property <color> slate: #64748b;
+
+    // Header bar
+    out property <color> header-from: #1e3a8a;
+    out property <color> header-to: #7c3aed;
+    out property <color> header-text: #ffffff;
+    out property <color> header-elevated: #bbf7d0;
+    out property <color> header-standard: #fecaca;
+
+    // Console
+    out property <color> console-background: #0f172a;
+    out property <color> console-text: #cbd5e1;
+    out property <color> console-error: #f87171;
+
+    // Spacing scale
+    out property <length> space-xs: 8px;
+    out property <length> space-sm: 10px;
+    out property <length> space-md: 16px;
+    out property <length> space-lg: 20px;
+    out property <length> space-xl: 24px;
+
+    // Radii
+    out property <length> radius-md: 10px;
+    out property <length> radius-lg: 16px;
+
+    // Type scale
+    out property <length> font-console: 12px;
+    out property <length> font-body: 13px;
+    out property <length> font-section: 15px;
+    out property <length> font-app-title: 17px;
+    out property <length> font-hero: 24px;
+
+    // Metrics
+    out property <length> header-height: 56px;
+    out property <length> tile-height: 72px;
+    out property <length> tile-icon: 34px;
+    out property <length> dot-size: 10px;
+    out property <length> scan-size: 170px;
+    out property <length> progress-width: 320px;
+    out property <length> progress-height: 10px;
+    out property <length> console-height: 240px;
 }
 
 // keep in sync with SWAP_SIZES_GB in main.rs
 global SwapSizes {
     out property <[string]> model: ["1 GB", "2 GB", "4 GB", "8 GB", "16 GB", "32 GB", "64 GB", "128 GB"];
+    out property <int> default-initial-index: 3; // 8 GB
+    out property <int> default-maximum-index: 4; // 16 GB
 }
 
 export struct LogEntry {
@@ -37,48 +97,278 @@ export struct Finding {
     severity: Severity,
 }
 
-global Theme {
-    out property <color> accent: #2563eb;
-    out property <color> header-from: #1e3a8a;
-    out property <color> header-to: #7c3aed;
-    out property <color> content-bg: #eef2f7;
-    out property <color> card-bg: #ffffff;
-    out property <color> heading: #0f172a;
-    out property <color> muted: #64748b;
-    out property <color> console-bg: #0f172a;
-    out property <color> console-text: #cbd5e1;
+// Raised white panel that groups one section of the UI.
+component Card inherits Rectangle {
+    in property <length> content-padding: Theme.space-md;
+    in property <length> content-spacing: Theme.space-sm;
+    in property <length> corner-radius: Theme.radius-md;
+    in property <bool> content-centered: false;
+    border-radius: root.corner-radius;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    drop-shadow-blur: 12px;
+    drop-shadow-offset-y: 3px;
+    drop-shadow-color: Theme.shadow;
+    VerticalBox {
+        padding: root.content-padding;
+        spacing: root.content-spacing;
+        alignment: root.content-centered ? center : start;
+        @children
+    }
 }
 
-component Tile inherits Rectangle {
+// Heading for a card or a loose section.
+component SectionTitle inherits Text {
+    font-size: Theme.font-section;
+    font-weight: 700;
+    color: Theme.text-strong;
+}
+
+// Small round status indicator. Fills the height of the row it sits in and centres itself.
+component StatusDot inherits Rectangle {
+    in property <color> dot-color;
+    in property <length> size: Theme.dot-size;
+    width: root.size;
+    VerticalBox {
+        padding: 0;
+        alignment: center;
+        Rectangle {
+            width: root.size;
+            height: root.size;
+            border-radius: root.size / 2;
+            background: root.dot-color;
+        }
+    }
+}
+
+// Thin rule between two groups in a card; the layout stretches its height.
+component Divider inherits Rectangle {
+    width: 1px;
+    background: Theme.border;
+}
+
+component ProgressBar inherits Rectangle {
+    in property <float> progress;
+    height: Theme.progress-height;
+    border-radius: Theme.progress-height / 2;
+    background: Theme.surface-muted;
+    Rectangle {
+        width: parent.width * min(1, max(0, root.progress));
+        border-radius: Theme.progress-height / 2;
+        background: @linear-gradient(90deg, Theme.brand-from, Theme.brand-to);
+    }
+}
+
+// App title bar with the elevation status and the relaunch action.
+component HeaderBar inherits Rectangle {
+    callback elevate-clicked;
+    in property <bool> is-admin;
+    height: Theme.header-height;
+    background: @linear-gradient(90deg, Theme.header-from, Theme.header-to);
+    HorizontalBox {
+        padding: 0;
+        padding-left: Theme.space-lg;
+        padding-right: Theme.space-lg;
+        spacing: Theme.space-sm;
+        StatusDot { dot-color: Theme.text-on-accent; size: 12px; }
+        Text {
+            text: "Windows Patcher";
+            color: Theme.header-text;
+            font-size: Theme.font-app-title;
+            font-weight: 800;
+            vertical-alignment: center;
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Text {
+            text: root.is-admin ? "Administrator" : "Standard user";
+            color: root.is-admin ? Theme.header-elevated : Theme.header-standard;
+            font-size: Theme.font-body;
+            vertical-alignment: center;
+        }
+        if !root.is-admin : Button {
+            text: "Restart as administrator";
+            clicked => { root.elevate-clicked(); }
+        }
+    }
+}
+
+// The main action: a large circular button that starts the full scan.
+component ScanButton inherits Rectangle {
+    callback clicked;
+    in property <bool> busy;
+    width: Theme.scan-size;
+    height: Theme.scan-size;
+    border-radius: Theme.scan-size / 2;
+    background: root.busy
+        ? Theme.surface-muted
+        : (scan-touch.has-hover
+            ? @linear-gradient(160deg, Theme.brand-from-hover, Theme.brand-to-hover)
+            : @linear-gradient(160deg, Theme.brand-from, Theme.brand-to));
+    keyboard-focus := FocusScope {
+        width: 100%;
+        height: 100%;
+        enabled: !root.busy;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    forward-focus: keyboard-focus;
+    accessible-role: button;
+    accessible-label: root.busy ? "Scanning" : "Scan and fix";
+    accessible-enabled: !root.busy;
+    scan-touch := TouchArea {
+        enabled: !root.busy;
+        clicked => { root.clicked(); }
+    }
+    Text {
+        text: root.busy ? "Scanning..." : "Scan\n& Fix";
+        // White on the grey busy state fails contrast; use the muted tone instead.
+        color: root.busy ? Theme.text-muted : Theme.text-on-accent;
+        font-size: root.busy ? Theme.font-section : Theme.font-hero;
+        font-weight: 800;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// Hero card: the scan button, its caption and the scan progress.
+component ScanHero inherits Card {
+    callback scan-clicked;
+    in property <bool> is-scanning;
+    in property <float> scan-progress;
+    content-padding: Theme.space-xl;
+    content-spacing: Theme.space-md;
+    corner-radius: Theme.radius-lg;
+    content-centered: true;
+    // Layouts start-align their children, so centre the button and the progress bar
+    // to match the centred caption.
+    HorizontalBox {
+        padding: 0;
+        alignment: center;
+        ScanButton {
+            busy: root.is-scanning;
+            clicked => { root.scan-clicked(); }
+        }
+    }
+    Text {
+        text: root.is-scanning
+            ? "Checks and repairs are running - watch the console below"
+            : "Runs all system checks and repairs one by one";
+        color: Theme.text-muted;
+        font-size: Theme.font-body;
+        horizontal-alignment: center;
+    }
+    if root.is-scanning : HorizontalBox {
+        padding: 0;
+        alignment: center;
+        ProgressBar {
+            width: Theme.progress-width;
+            progress: root.scan-progress;
+        }
+    }
+}
+
+// One result line: a severity dot plus its message.
+component FindingRow inherits HorizontalBox {
+    in property <Finding> entry;
+    padding: 0;
+    spacing: Theme.space-xs;
+    StatusDot { dot-color: root.dot-color(root.entry.severity); }
+    Text {
+        text: root.entry.text;
+        wrap: word-wrap;
+        font-size: Theme.font-body;
+        color: root.text-color(root.entry.severity);
+        horizontal-stretch: 1;
+        vertical-alignment: center;
+    }
+
+    pure function dot-color(severity: Severity) -> color {
+        if (severity == Severity.ok) {
+            return Theme.success;
+        }
+        if (severity == Severity.warn) {
+            return Theme.warning;
+        }
+        return Theme.danger;
+    }
+
+    pure function text-color(severity: Severity) -> color {
+        if (severity == Severity.ok) {
+            return Theme.success-text;
+        }
+        if (severity == Severity.warn) {
+            return Theme.warning-text;
+        }
+        return Theme.text-strong;
+    }
+}
+
+// Findings reported by the last Scan & Fix run.
+component ResultsPanel inherits Card {
+    in property <[Finding]> findings;
+    in property <bool> is-scanning;
+    SectionTitle { text: "Results"; }
+    if root.findings.length == 0 : Text {
+        text: root.is-scanning ? "Scanning..." : "Press Scan & Fix to check your system.";
+        color: Theme.text-muted;
+        font-size: Theme.font-body;
+    }
+    for finding in root.findings : FindingRow { entry: finding; }
+}
+
+// One tool action. Disabled tools stay visible but explain themselves via colour.
+component ToolTile inherits Rectangle {
     callback clicked;
     in property <string> label;
     in property <color> icon-color: Theme.accent;
     in property <bool> active: true;
-    height: 72px;
-    border-radius: 10px;
+    height: Theme.tile-height;
+    border-radius: Theme.radius-md;
     background: root.active
-        ? (touch.has-hover ? #f1f5f9 : Theme.card-bg)
-        : #e2e8f0;
+        ? (tile-touch.has-hover ? Theme.surface-hover : Theme.surface)
+        : Theme.surface-muted;
     border-width: 1px;
-    border-color: #dbe3ee;
-    touch := TouchArea {
+    border-color: Theme.border;
+    keyboard-focus := FocusScope {
+        width: 100%;
+        height: 100%;
+        enabled: root.active;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    forward-focus: keyboard-focus;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.active;
+    tile-touch := TouchArea {
         enabled: root.active;
         clicked => { root.clicked(); }
     }
     HorizontalBox {
-        padding: 10px;
-        spacing: 10px;
+        padding: Theme.space-sm;
+        spacing: Theme.space-sm;
         Rectangle {
-            width: 34px;
-            height: 34px;
-            border-radius: 17px;
-            background: root.active ? root.icon-color : #94a3b8;
+            width: Theme.tile-icon;
+            height: Theme.tile-icon;
+            border-radius: Theme.tile-icon / 2;
+            background: root.active ? root.icon-color : Theme.text-disabled;
             y: (parent.height - self.height) / 2;
         }
         Text {
             text: root.label;
-            color: root.active ? Theme.heading : #64748b;
-            font-size: 13px;
+            color: root.active ? Theme.text-strong : Theme.text-muted;
+            font-size: Theme.font-body;
             font-weight: 600;
             wrap: word-wrap;
             vertical-alignment: center;
@@ -88,17 +378,110 @@ component Tile inherits Rectangle {
     }
 }
 
+// All tool tiles in one aligned grid.
+component ToolsGrid inherits VerticalBox {
+    in property <bool> admin;
+    callback repair-clicked(string);
+    padding: 0;
+    spacing: Theme.space-sm;
+    HorizontalBox {
+        padding: 0;
+        spacing: Theme.space-sm;
+        ToolTile { label: "Filesystem detect & fix (NTFS)"; icon-color: Theme.danger; active: root.admin; clicked => { root.repair-clicked("ntfs-auto"); } }
+        ToolTile { label: "Repair system files (SFC)"; icon-color: Theme.accent; active: root.admin; clicked => { root.repair-clicked("sfc"); } }
+        ToolTile { label: "Repair image (DISM)"; icon-color: Theme.violet; active: root.admin; clicked => { root.repair-clicked("dism-restore"); } }
+        ToolTile { label: "Schedule chkdsk on reboot"; icon-color: Theme.orange; active: root.admin; clicked => { root.repair-clicked("schedule-chkdsk"); } }
+    }
+    HorizontalBox {
+        padding: 0;
+        spacing: Theme.space-sm;
+        ToolTile { label: "SSD/HDD health (SMART)"; icon-color: Theme.info; active: root.admin; clicked => { root.repair-clicked("smart"); } }
+        ToolTile { label: "Problem devices"; icon-color: Theme.emerald; clicked => { root.repair-clicked("devices"); } }
+        ToolTile { label: "Storage errors, 30 days"; icon-color: Theme.warning; clicked => { root.repair-clicked("storage-events"); } }
+        ToolTile { label: "Recent system errors"; icon-color: Theme.slate; clicked => { root.repair-clicked("events"); } }
+    }
+}
+
+// Hibernation and swap-file controls; both write to the system and need elevation.
+component PowerCard inherits Card {
+    callback hibernate-clicked(bool);
+    callback swap-clicked(int, int);
+    in property <bool> admin;
+    HorizontalBox {
+        padding: 0;
+        spacing: Theme.space-lg;
+        VerticalBox {
+            padding: 0;
+            spacing: Theme.space-sm;
+            SectionTitle { text: "Hibernation"; }
+            HorizontalBox {
+                padding: 0;
+                spacing: Theme.space-sm;
+                Button { text: "Enable hibernation"; enabled: root.admin; clicked => { root.hibernate-clicked(true); } }
+                Button { text: "Disable hibernation"; enabled: root.admin; clicked => { root.hibernate-clicked(false); } }
+            }
+        }
+        Divider {}
+        VerticalBox {
+            horizontal-stretch: 1;
+            padding: 0;
+            spacing: Theme.space-sm;
+            SectionTitle { text: "Swap file (pagefile) - applies after reboot"; }
+            HorizontalBox {
+                padding: 0;
+                spacing: Theme.space-sm;
+                Text { text: "Initial:"; color: Theme.text-muted; vertical-alignment: center; }
+                swap-initial := ComboBox { model: SwapSizes.model; current-index: SwapSizes.default-initial-index; horizontal-stretch: 1; }
+                Text { text: "Maximum:"; color: Theme.text-muted; vertical-alignment: center; }
+                swap-max := ComboBox { model: SwapSizes.model; current-index: SwapSizes.default-maximum-index; horizontal-stretch: 1; }
+                Button { text: "Apply"; enabled: root.admin; clicked => { root.swap-clicked(swap-initial.current-index, swap-max.current-index); } }
+            }
+        }
+    }
+}
+
+// Streaming output of every check and repair, docked along the bottom edge.
+component ConsolePanel inherits Rectangle {
+    in property <[LogEntry]> entries;
+    in property <int> line-count;
+    background: Theme.console-background;
+    VerticalBox {
+        padding: Theme.space-md;
+        spacing: Theme.space-sm;
+        console := ListView {
+            for entry in root.entries : Text {
+                text: entry.text;
+                wrap: word-wrap;
+                font-family: "Consolas";
+                font-size: Theme.font-console;
+                color: entry.is-error ? Theme.console-error : Theme.console-text;
+            }
+        }
+    }
+
+    // The console is a log, not a document to browse: keep the newest line visible.
+    changed line-count => {
+        if (root.entries.length > 0) {
+            console.ensure-row-visible(root.entries.length - 1, ScrollBehavior.instant);
+        }
+    }
+}
+
 export component MainWindow inherits Window {
     title: "Windows Patcher";
     preferred-width: 1120px;
-    preferred-height: 680px;
-    background: Theme.content-bg;
+    preferred-height: 760px;
+    min-width: 940px;
+    min-height: 600px;
+    background: Theme.app-background;
 
     callback repair-clicked(string);
     callback hibernate-clicked(bool);
     callback swap-clicked(int, int);
     callback elevate-clicked();
     callback scan-fix-clicked();
+    callback log-line(text: string);
+    callback report-finding(Finding);
 
     in property <bool> is-admin;
     in property <bool> is-scanning;
@@ -108,252 +491,71 @@ export component MainWindow inherits Window {
     // Bumped by the Rust side for every console line so the view can follow it.
     in-out property <int> console-line-count;
 
-    callback log-line(text: string);
-    callback report-finding(Finding);
-
     VerticalBox {
+        padding: 0;
         spacing: 0;
 
-        // Header bar
-        Rectangle {
-            height: 54px;
-            background: @linear-gradient(90deg, Theme.header-from, Theme.header-to);
-            HorizontalBox {
-                padding-left: 20px;
-                padding-right: 20px;
-                spacing: 10px;
-                Rectangle {
-                    width: 12px;
-                    height: 12px;
-                    border-radius: 6px;
-                    background: #ffffff;
-                    y: (parent.height - self.height) / 2;
-                }
-                Text {
-                    text: "Windows Patcher";
-                    color: #ffffff;
-                    font-size: 17px;
-                    font-weight: 800;
-                    vertical-alignment: center;
-                }
-                Rectangle { horizontal-stretch: 1; }
-                Text {
-                    text: root.is-admin ? "Administrator" : "Standard user";
-                    color: root.is-admin ? #bbf7d0 : #fecaca;
-                    font-size: 13px;
-                    vertical-alignment: center;
-                }
-                if !root.is-admin : Button {
-                    text: "Restart as administrator";
-                    clicked => { root.elevate-clicked(); }
-                }
-            }
+        HeaderBar {
+            is-admin: root.is-admin;
+            elevate-clicked => { root.elevate-clicked(); }
         }
 
-        HorizontalBox {
-            spacing: 0;
+        // One tab per area of the tool; each scrolls when it does not fit.
+        TabWidget {
+            current-index: 0;
 
-            // Left: hero + tools
-            ScrollView {
-                horizontal-stretch: 1.1;
-                VerticalBox {
-                    padding: 24px;
-                    spacing: 20px;
-                    alignment: start;
+            Tab {
+                title: "System";
+                ScrollView {
+                    VerticalBox {
+                        padding: Theme.space-xl;
+                        spacing: Theme.space-lg;
+                        alignment: start;
 
-                    // Hero card with the big Scan & Fix button
-                    Rectangle {
-                        background: Theme.card-bg;
-                        border-radius: 16px;
-                        border-width: 1px;
-                        border-color: #dbe3ee;
-                        drop-shadow-blur: 14px;
-                        drop-shadow-offset-y: 4px;
-                        drop-shadow-color: #00000022;
-                        VerticalBox {
-                            padding: 24px;
-                            spacing: 14px;
-                            alignment: center;
-                            scan-button := Rectangle {
-                                width: 170px;
-                                height: 170px;
-                                border-radius: 85px;
-                                background: root.is-scanning
-                                    ? #94a3b8
-                                    : (scan-touch.has-hover
-                                        ? @linear-gradient(160deg, #2563eb, #6d28d9)
-                                        : @linear-gradient(160deg, #3b82f6, #8b5cf6));
-                                scan-touch := TouchArea {
-                                    enabled: !root.is-scanning;
-                                    clicked => { root.scan-fix-clicked(); }
-                                }
-                                Text {
-                                    text: root.is-scanning ? "Scanning..." : "Scan\n& Fix";
-                                    color: #ffffff;
-                                    font-size: root.is-scanning ? 18px : 24px;
-                                    font-weight: 800;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                }
-                            }
-                            Text {
-                                text: root.is-scanning
-                                    ? "Checks and repairs are running - watch the console on the right"
-                                    : "Runs all system checks and repairs one by one";
-                                color: Theme.muted;
-                                font-size: 13px;
-                                horizontal-alignment: center;
-                            }
-                            if root.is-scanning : ProgressBar {
-                                width: 320px;
-                                progress: root.scan-progress;
-                            }
+                        ScanHero {
+                            is-scanning: root.is-scanning;
+                            scan-progress: root.scan-progress;
+                            scan-clicked => { root.scan-fix-clicked(); }
                         }
-                    }
 
-                    // Results card
-                    Rectangle {
-                        background: Theme.card-bg;
-                        border-radius: 12px;
-                        border-width: 1px;
-                        border-color: #dbe3ee;
-                        drop-shadow-blur: 12px;
-                        drop-shadow-offset-y: 3px;
-                        drop-shadow-color: #00000022;
-                        VerticalBox {
-                            padding: 16px;
-                            spacing: 8px;
-                            alignment: start;
-                            Text { text: "Results"; font-size: 15px; font-weight: 700; color: Theme.heading; }
-                            if root.findings.length == 0 : Text {
-                                text: root.is-scanning ? "Scanning..." : "Press Scan & Fix to check your system.";
-                                color: Theme.muted;
-                                font-size: 13px;
-                            }
-                            for finding in root.findings : HorizontalBox {
-                                spacing: 8px;
-                                Rectangle {
-                                    width: 10px;
-                                    height: 10px;
-                                    border-radius: 5px;
-                                    background: finding.severity == Severity.ok
-                                        ? #16a34a
-                                        : (finding.severity == Severity.warn
-                                            ? #d97706
-                                            : #dc2626);
-                                    y: (parent.height - self.height) / 2;
-                                }
-                                Text {
-                                    text: finding.text;
-                                    wrap: word-wrap;
-                                    font-size: 13px;
-                                    color: finding.severity == Severity.ok
-                                        ? #166534
-                                        : (finding.severity == Severity.warn
-                                            ? #92400e
-                                            : Theme.heading);
-                                    horizontal-stretch: 1;
-                                    vertical-alignment: center;
-                                }
-                            }
+                        ResultsPanel {
+                            findings: root.findings;
+                            is-scanning: root.is-scanning;
                         }
-                    }
 
-                    // Tools grid
-                    Text { text: "Tools"; font-size: 16px; font-weight: 700; color: Theme.heading; }
-                    HorizontalBox {
-                        spacing: 10px;
-                        VerticalBox {
-                            spacing: 10px;
-                            Tile { label: "Filesystem detect & fix (NTFS)"; icon-color: #dc2626; active: root.is-admin; clicked => { root.repair-clicked("ntfs-auto"); } }
-                            Tile { label: "Repair system files (SFC)"; icon-color: #2563eb; active: root.is-admin; clicked => { root.repair-clicked("sfc"); } }
-                            Tile { label: "Repair image (DISM)"; icon-color: #7c3aed; active: root.is-admin; clicked => { root.repair-clicked("dism-restore"); } }
-                            Tile { label: "Schedule chkdsk on reboot"; icon-color: #ea580c; active: root.is-admin; clicked => { root.repair-clicked("schedule-chkdsk"); } }
-                        }
-                        VerticalBox {
-                            spacing: 10px;
-                            Tile { label: "SSD/HDD health (SMART)"; icon-color: #0891b2; active: root.is-admin; clicked => { root.repair-clicked("smart"); } }
-                            Tile { label: "Problem devices"; icon-color: #059669; clicked => { root.repair-clicked("devices"); } }
-                            Tile { label: "Storage errors, 30 days"; icon-color: #d97706; clicked => { root.repair-clicked("storage-events"); } }
-                            Tile { label: "Recent system errors"; icon-color: #64748b; clicked => { root.repair-clicked("events"); } }
-                        }
-                    }
+                        SectionTitle { text: "System tools"; }
 
-                    // Hibernation & swap card
-                    Rectangle {
-                        background: Theme.card-bg;
-                        border-radius: 12px;
-                        border-width: 1px;
-                        border-color: #dbe3ee;
-                        drop-shadow-blur: 12px;
-                        drop-shadow-offset-y: 3px;
-                        drop-shadow-color: #00000022;
-                        VerticalBox {
-                            padding: 16px;
-                            spacing: 10px;
-                            alignment: start;
-                            Text { text: "Hibernation"; font-size: 15px; font-weight: 700; color: Theme.heading; }
-                            HorizontalBox {
-                                spacing: 10px;
-                                Button { text: "Enable hibernation"; enabled: root.is-admin; clicked => { root.hibernate-clicked(true); } }
-                                Button { text: "Disable hibernation"; enabled: root.is-admin; clicked => { root.hibernate-clicked(false); } }
-                            }
-                            Rectangle { height: 8px; }
-                            Text { text: "Swap file (pagefile) - applies after reboot"; font-size: 15px; font-weight: 700; color: Theme.heading; }
-                            HorizontalBox {
-                                Text { text: "Initial:"; vertical-alignment: center; }
-                                swap-initial := ComboBox { model: SwapSizes.model; current-index: 3; horizontal-stretch: 1; }
-                                Text { text: "Maximum:"; vertical-alignment: center; }
-                                swap-max := ComboBox { model: SwapSizes.model; current-index: 4; horizontal-stretch: 1; }
-                                Button { text: "Apply"; enabled: root.is-admin; clicked => { root.swap-clicked(swap-initial.current-index, swap-max.current-index); } }
-                            }
+                        ToolsGrid {
+                            admin: root.is-admin;
+                            repair-clicked(task) => { root.repair-clicked(task); }
                         }
                     }
                 }
             }
 
-            // Right: console log
-            Rectangle {
-                horizontal-stretch: 1;
-                background: Theme.console-bg;
-                VerticalBox {
-                    padding: 20px;
-                    spacing: 10px;
-                    HorizontalBox {
-                        Rectangle {
-                            width: 10px;
-                            height: 10px;
-                            border-radius: 5px;
-                            background: #22c55e;
-                            y: (parent.height - self.height) / 2;
-                        }
-                        Text {
-                            text: "Console";
-                            color: #94a3b8;
-                            font-size: 14px;
-                            font-weight: 700;
-                            vertical-alignment: center;
-                        }
-                        Rectangle { horizontal-stretch: 1; }
-                    }
-                    console := ListView {
-                        for entry in root.log-entries : Text {
-                            text: entry.text;
-                            wrap: word-wrap;
-                            font-family: "Consolas";
-                            font-size: 12px;
-                            color: entry.is-error ? #f87171 : Theme.console-text;
+            Tab {
+                title: "RAM/SWAP";
+                ScrollView {
+                    VerticalBox {
+                        padding: Theme.space-xl;
+                        spacing: Theme.space-lg;
+                        alignment: start;
+
+                        PowerCard {
+                            admin: root.is-admin;
+                            hibernate-clicked(enable) => { root.hibernate-clicked(enable); }
+                            swap-clicked(initial, max) => { root.swap-clicked(initial, max); }
                         }
                     }
                 }
             }
         }
-    }
 
-    // The console is a log, not a document to browse: keep the newest line visible.
-    changed console-line-count => {
-        if (root.log-entries.length > 0) {
-            console.ensure-row-visible(root.log-entries.length - 1, ScrollBehavior.instant);
+        // Full-width console along the bottom edge.
+        ConsolePanel {
+            height: Theme.console-height;
+            entries: root.log-entries;
+            line-count: root.console-line-count;
         }
     }
 }

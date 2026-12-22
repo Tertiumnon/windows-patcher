@@ -1,6 +1,13 @@
 # Windows Patcher
 
-A small Rust + Slint desktop utility in the style of Advanced SystemCare: one big **Scan & Fix** button on the left, tool tiles for individual actions, and a live console on the right that streams every check and repair output.
+A small Rust + Slint desktop utility in the style of Advanced SystemCare: one big **Scan & Fix** button, tool tiles for individual actions, and a live console docked along the bottom that streams every check and repair output. The tool area is split into tabs, one per area of the machine.
+
+## Tabs
+
+- **System** - the **Scan & Fix** button, its **Results** panel and every system tile: filesystem detect & fix, SFC, DISM, schedule chkdsk, SMART, problem devices, storage errors and recent errors.
+- **RAM/SWAP** - the memory-file controls: hibernation on/off and the pagefile sizes.
+
+The tabs are the only switch there is; each one scrolls on its own when it does not fit the window.
 
 ## Usage
 
@@ -21,7 +28,7 @@ Run `cargo run --release` (or start the built `windows-patcher.exe`). The app st
 - **Repair image (DISM)** - `DISM /Online /Cleanup-Image /RestoreHealth`; fixes the component store via Windows Update. Run SFC first; if SFC reports problems it could not fix, run this (takes several minutes).
 - **Schedule chkdsk on reboot** - `chkntfs /c C:` marks C: dirty so the repair runs at next boot. Undo with `chkntfs /x C:`.
 
-### Tool tiles
+### Diagnostic tiles
 
 - **SSD/HDD health (SMART)** - physical drive health via `Get-PhysicalDisk`; warns to back up data if any drive is Unhealthy.
 - **Problem devices** - present devices whose driver status is not OK.
@@ -35,4 +42,6 @@ If SMART says Unhealthy or storage errors repeat on consecutive boots, suspect t
 - **Enable/disable hibernation** - `powercfg /h on` / `powercfg /h off`
 - **Swap file** - pick initial and maximum pagefile size from dropdowns of common sizes (1–128 GB) and press **Apply**. This writes to the registry (`HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management`) and takes effect after a reboot.
 
-The console records what was started, what the command printed and whether it succeeded, and keeps the newest line in view as output arrives.
+## Console
+
+The console sits along the bottom edge at full width and is a single stream: it records what was started, what the command printed and whether it succeeded, in the order it happened. It follows the newest line automatically as output arrives; scroll it back at any time, but the next line re-pins the view.
