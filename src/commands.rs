@@ -18,10 +18,7 @@ fn repair_command(task: &str) -> Option<(&'static str, &'static [&'static str])>
     match task {
         "sfc" => Some(("sfc", &["/scannow"])),
         "dism-check" => Some(("DISM", &["/Online", "/Cleanup-Image", "/CheckHealth"])),
-        "dism-scan" => Some(("DISM", &["/Online", "/Cleanup-Image", "/ScanHealth"])),
         "dism-restore" => Some(("DISM", &["/Online", "/Cleanup-Image", "/RestoreHealth"])),
-        "chkdsk" => Some(("chkdsk", &["C:", "/scan"])),
-        "flushdns" => Some(("ipconfig", &["/flushdns"])),
         "smart" => Some(("powershell", &["-NoProfile", "-Command", SMART_SCRIPT])),
         "dirty" => Some(("fsutil", &["dirty", "query", "C:"])),
         "devices" => Some((

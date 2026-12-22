@@ -40,11 +40,9 @@ where
     });
 }
 
-fn start_scan_and_fix(busy: Arc<AtomicBool>, window: Weak<MainWindow>) {
-    if busy.swap(true, Ordering::SeqCst) {
-        append_log(&window, BUSY_MESSAGE.to_string());
-        return;
-    }
+/// Runs the scan on a worker thread and clears the scanning state when it ends.
+/// The caller must already hold the `busy` lock.
+fn run_scan_in_background(busy: Arc<AtomicBool>, window: Weak<MainWindow>) {
     let thread_window = window.clone();
     std::thread::spawn(move || {
         run_scan(&thread_window);
@@ -343,12 +341,16 @@ fn main() {
         }
     });
     window.on_log_line({
+        let window = window.as_weak();
         move |line| {
             let entry = LogEntry {
                 is_error: line.starts_with("ERROR"),
                 text: line,
             };
             log_entries.push_row(entry).expect("log model rejected row");
+            if let Some(window) = window.upgrade() {
+                window.set_console_line_count(window.get_console_line_count() + 1);
+            }
         }
     });
 
@@ -417,14 +419,20 @@ fn main() {
     });
 
     window.on_scan_fix_clicked({
-        let (busy, weak) = (busy.clone(), weak.clone());
+        let (busy, weak, clear_findings) = (busy.clone(), weak.clone(), clear_model.clone());
         move || {
+            if busy.swap(true, Ordering::SeqCst) {
+                append_log(&weak, BUSY_MESSAGE.to_string());
+                return;
+            }
+            // Entered only after the lock is taken: a rejected scan would otherwise
+            // leave the button stuck on "Scanning..." with no way to restart it.
             if let Some(window) = weak.upgrade() {
                 window.set_is_scanning(true);
                 window.set_scan_progress(0.0);
-                clear_model.clear();
+                clear_findings.clear();
             }
-            start_scan_and_fix(busy.clone(), weak.clone());
+            run_scan_in_background(busy.clone(), weak.clone());
         }
     });
 
@@ -443,4 +451,32 @@ fn main() {
     });
 
     window.run().expect("Failed to run Slint app");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{resolve_sizes, swap_size_mb};
+
+    #[test]
+    fn swap_size_converts_a_selection_index_to_megabytes() {
+        assert_eq!(swap_size_mb(0), Ok(1024));
+        assert_eq!(swap_size_mb(7), Ok(131_072));
+    }
+
+    #[test]
+    fn swap_size_rejects_a_selection_outside_the_list() {
+        assert!(swap_size_mb(-1).is_err());
+        assert!(swap_size_mb(8).is_err());
+    }
+
+    #[test]
+    fn resolve_sizes_accepts_an_initial_size_below_the_maximum() {
+        assert_eq!(resolve_sizes(3, 4), Ok((8192, 16_384)));
+        assert_eq!(resolve_sizes(3, 3), Ok((8192, 8192)));
+    }
+
+    #[test]
+    fn resolve_sizes_rejects_an_initial_size_above_the_maximum() {
+        assert!(resolve_sizes(5, 4).is_err());
+    }
 }

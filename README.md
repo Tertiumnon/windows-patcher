@@ -4,10 +4,11 @@ A small Rust + Slint desktop utility in the style of Advanced SystemCare: one bi
 
 ## Usage
 
-Run `cargo run --release` (or start the built `windows-patcher.exe`).
+Run `cargo run --release` (or start the built `windows-patcher.exe`). The app starts a background NTFS corruption scan immediately and prints the result to the console; nothing else runs until you ask for it.
 
 - **Scan & Fix** (big circular button) runs all checks and repairs in order with a progress bar: NTFS corruption scan, storage events, problem devices, recent system errors, SMART health, dirty bit, SFC and DISM CheckHealth. The **Results** panel then lists what was found, what was fixed and what to do next (e.g. restart the PC). When NTFS corruption or a dirty bit is found, the scan automatically schedules `chkdsk /f` for the next boot. Steps needing admin rights are skipped with a note when not elevated. DISM /RestoreHealth is intentionally not part of the automatic run (it can take 20+ minutes) - use its tile instead.
-- **Tool tiles** trigger single actions: filesystem detect & fix, SFC, DISM repair, schedule chkdsk, SMART, problem devices, storage errors, recent errors.
+- **Tool tiles** trigger single actions: filesystem detect & fix, SFC, DISM repair, schedule chkdsk, SMART, problem devices, storage errors, recent errors. Only one task runs at a time - starting a second one while a task is running is refused with a note in the console instead of queueing.
+- The **Hibernation** buttons and the **Swap file** Apply button also need administrator rights, so they are disabled until you elevate.
 - The header shows your elevation status - click **Restart as administrator** so repairs are allowed; a UAC prompt will appear. Tiles that need admin rights are greyed out until elevated.
 
 ### Filesystem corruption detect & fix
@@ -34,4 +35,4 @@ If SMART says Unhealthy or storage errors repeat on consecutive boots, suspect t
 - **Enable/disable hibernation** - `powercfg /h on` / `powercfg /h off`
 - **Swap file** - pick initial and maximum pagefile size from dropdowns of common sizes (1–128 GB) and press **Apply**. This writes to the registry (`HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management`) and takes effect after a reboot.
 
-Only one task runs at a time; the console records what was started, what the command printed and whether it succeeded.
+The console records what was started, what the command printed and whether it succeeded, and keeps the newest line in view as output arrives.

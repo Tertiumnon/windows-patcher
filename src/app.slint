@@ -105,6 +105,8 @@ export component MainWindow inherits Window {
     in property <float> scan-progress;
     in property<[LogEntry]> log-entries;
     in property<[Finding]> findings;
+    // Bumped by the Rust side for every console line so the view can follow it.
+    in-out property <int> console-line-count;
 
     callback log-line(text: string);
     callback report-finding(Finding);
@@ -293,8 +295,8 @@ export component MainWindow inherits Window {
                             Text { text: "Hibernation"; font-size: 15px; font-weight: 700; color: Theme.heading; }
                             HorizontalBox {
                                 spacing: 10px;
-                                Button { text: "Enable hibernation"; clicked => { root.hibernate-clicked(true); } }
-                                Button { text: "Disable hibernation"; clicked => { root.hibernate-clicked(false); } }
+                                Button { text: "Enable hibernation"; enabled: root.is-admin; clicked => { root.hibernate-clicked(true); } }
+                                Button { text: "Disable hibernation"; enabled: root.is-admin; clicked => { root.hibernate-clicked(false); } }
                             }
                             Rectangle { height: 8px; }
                             Text { text: "Swap file (pagefile) - applies after reboot"; font-size: 15px; font-weight: 700; color: Theme.heading; }
@@ -303,7 +305,7 @@ export component MainWindow inherits Window {
                                 swap-initial := ComboBox { model: SwapSizes.model; current-index: 3; horizontal-stretch: 1; }
                                 Text { text: "Maximum:"; vertical-alignment: center; }
                                 swap-max := ComboBox { model: SwapSizes.model; current-index: 4; horizontal-stretch: 1; }
-                                Button { text: "Apply"; clicked => { root.swap-clicked(swap-initial.current-index, swap-max.current-index); } }
+                                Button { text: "Apply"; enabled: root.is-admin; clicked => { root.swap-clicked(swap-initial.current-index, swap-max.current-index); } }
                             }
                         }
                     }
@@ -334,7 +336,7 @@ export component MainWindow inherits Window {
                         }
                         Rectangle { horizontal-stretch: 1; }
                     }
-                    ListView {
+                    console := ListView {
                         for entry in root.log-entries : Text {
                             text: entry.text;
                             wrap: word-wrap;
@@ -345,6 +347,13 @@ export component MainWindow inherits Window {
                     }
                 }
             }
+        }
+    }
+
+    // The console is a log, not a document to browse: keep the newest line visible.
+    changed console-line-count => {
+        if (root.log-entries.length > 0) {
+            console.ensure-row-visible(root.log-entries.length - 1, ScrollBehavior.instant);
         }
     }
 }
